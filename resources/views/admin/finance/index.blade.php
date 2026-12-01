@@ -72,23 +72,28 @@
                                 @forelse($finances as $key => $finance)
                                     @php
                                         $total = $totals[$finance->id] ?? null;
-                                        $amountToPay = $total->amount_to_pay ?? 0;
-                                        $amountPaid = $total->amount_paid ?? 0;
+                                        $amountToPay = (float) ($finance->stage->total_fee ?? 0);
+                                        $amountPaid = (float) ($total->amount_paid ?? 0);
                                         $approved = (int) ($total->approved ?? 1);
                                         $fullyPaid = $amountToPay > 0 && $amountPaid >= $amountToPay;
                                     @endphp
                                     <tr class="registrant_{{ $finance->id }}">
                                         <td style="width: 40px">{{ $finances->firstItem() + $key }}</td>
                                         <td>{{ strtoupper(trim(title_names($finance->title, $dropdown_names).' '.$finance->first_name.' '.$finance->other_names.' '.$finance->surname)) }}</td>
-                                        <td>{{ $registration_numbers[$finance->id] ?? '' }}</td>
+                                        <td>{{ $finance->stage->registration_no ?? '' }}</td>
                                         <td>{{ number_format($amountToPay, 2) }}</td>
-                                        <td>{{ number_format($amountPaid, 2) }}</td>
+                                        <td>
+                                            {{ number_format($amountPaid, 2) }}
+                                            @if($amountPaid <= 0)
+                                                <span class="badge bg-warning text-dark ms-1">Not Paid</span>
+                                            @endif
+                                        </td>
                                         <td style="width: 150px">
                                             @if($fullyPaid)
                                                 <span class="badge bg-success" title="Fully paid - no approval needed">Fully Paid</span>
                                             @else
                                                 <select class="form-select form-select-sm"
-                                                        data-payment-id="{{ $total->latest_payment_id ?? '' }}"
+                                                        data-reg-id="{{ $finance->id }}"
                                                         onchange="openClearanceModal(this)">
                                                     <option value="1" @if($approved !== 2) selected @endif>Disapproved</option>
                                                     <option value="2" @if($approved === 2) selected @endif>Approved</option>
@@ -141,10 +146,10 @@
 
     <script>
         function openClearanceModal(select) {
-            const paymentId = select.getAttribute('data-payment-id');
+            const regId = select.getAttribute('data-reg-id');
             const approved = select.value;
             const trigger = document.getElementById('clearanceModalTrigger');
-            trigger.setAttribute('data-bs-url', `/execute_form/view/financial_clearance/${paymentId}?approved=${approved}`);
+            trigger.setAttribute('data-bs-url', `/execute_form/view/registrant_clearance/${regId}?approved=${approved}`);
             trigger.setAttribute('data-bs-title', 'Clearance');
             trigger.click();
         }

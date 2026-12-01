@@ -424,7 +424,7 @@ class RegistrantService
                 $data['confirmed_registrant']->refresh();
             }
 
-            $data['payments'] = OnlinePayment::where('reg_id', $data['registrant']['id'])->get();
+            $data['payments'] = OnlinePayment::where('reg_id', $data['registrant']['id'])->actualPayments()->get();
 
             if (! empty($reference)) {
 
@@ -462,7 +462,7 @@ class RegistrantService
                     }
 
                     $data['confirmed_registrant'] = Registrant::where('stage_id', $data['registrant']['id'])->first();
-                    $data['payments'] = OnlinePayment::where('reg_id', $data['registrant']['id'])->get();
+                    $data['payments'] = OnlinePayment::where('reg_id', $data['registrant']['id'])->actualPayments()->get();
                 }
             }
 

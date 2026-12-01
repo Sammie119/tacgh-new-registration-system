@@ -1,5 +1,8 @@
 <div>
-    <h5>Payment History for {{ $registrant_name }}</h5>
+    @php
+        $statusClass = ['Fully Paid' => 'bg-success', 'Approved' => 'bg-primary'][$member_status] ?? 'bg-secondary';
+    @endphp
+    <h5>Payment History for {{ $registrant_name }} <span class="badge {{ $statusClass }} align-middle">{{ $member_status }}</span></h5>
 
     <div class="table-responsive">
         <table class="table table-sm">
@@ -10,7 +13,7 @@
                 <th>Mode</th>
                 <th>Transaction No.</th>
                 <th>Date Paid</th>
-                <th>Approved</th>
+                <th>Status</th>
                 <th>Comment</th>
             </tr>
             </thead>
@@ -22,7 +25,7 @@
                     <td>{{ $payment->payment_mode }}</td>
                     <td>{{ $payment->transaction_no }}</td>
                     <td>{{ $payment->date_paid }}</td>
-                    <td>{{ (int) $payment->approved === 2 ? 'Approved' : 'Disapproved' }}</td>
+                    <td>{{ $member_status }}</td>
                     <td>{{ $payment->comment }}</td>
                 </tr>
             @empty

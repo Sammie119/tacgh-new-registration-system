@@ -74,7 +74,7 @@ class Promotion extends Model
             'promotion_id' => null,
         ]);
 
-        OnlinePayment::where('reg_id', $registrant->stage_id)->update([
+        OnlinePayment::where('reg_id', $registrant->stage_id)->actualPayments()->update([
             'amount_to_pay' => $originalTotal,
             'event_total_fee' => $originalTotal,
         ]);
