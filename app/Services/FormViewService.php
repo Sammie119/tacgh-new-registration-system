@@ -36,11 +36,20 @@ class FormViewService
         'fees' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
         'promotions' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
         'financial_clearance' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
+        'registrant_clearance' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
         'payment_history' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
         'registrant_details' => [RolesEnum::SYSTEMADMIN, RolesEnum::ROOMALLOCATOR, RolesEnum::SUPERADMIN],
         'event_details' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
         'batch_registrants' => [RolesEnum::SYSTEMADMIN, RolesEnum::ROOMALLOCATOR, RolesEnum::SUPERADMIN],
     ];
+
+    /** Which value the Approved select was changed to - only 1 (Disapproved) or 2 (Approved). */
+    private static function requestedApprovedValue(): int
+    {
+        $value = (int) request()->query('approved');
+
+        return in_array($value, [1, 2], true) ? $value : 2;
+    }
 
     public static function view($type, $id)
     {
@@ -115,27 +124,53 @@ class FormViewService
                 return view('admin.event.promotions', $data);
 
             case 'financial_clearance':
-                $data['payment'] = OnlinePayment::find($id);
-                abort_if(! $data['payment'], 404, 'Payment not found.');
+                $payment = OnlinePayment::find($id);
+                abort_if(! $payment, 404, 'Payment not found.');
 
+                $data['payment_id'] = $payment->id;
+                $data['reg_id'] = $payment->reg_id;
+                $data['amount_to_pay'] = $payment->amount_to_pay;
                 $data['payment_made'] = OnlinePayment::where([
-                    'reg_id' => $data['payment']->reg_id,
-                    'event_id' => $data['payment']->event_id,
+                    'reg_id' => $payment->reg_id,
+                    'event_id' => $payment->event_id,
                 ])->sum('amount_paid');
+                $data['approved_value'] = self::requestedApprovedValue();
 
-                // Which value the select on the list page was changed to -
-                // only 1 (Disapproved) or 2 (Approved) are ever valid.
-                $data['approved_value'] = in_array((int) request()->query('approved'), [1, 2], true)
-                    ? (int) request()->query('approved')
-                    : 2;
+                return view('admin.finance.financial_clearance', $data);
+
+            case 'registrant_clearance':
+                // Same form, keyed by registrant ($id = registrants_stage id)
+                // so finance can clear someone who hasn't paid anything yet.
+                $registrant = Registrant::where('stage_id', $id)
+                    ->where('event_id', get_logged_in_user_event_id())
+                    ->first();
+                abort_if(! $registrant, 404, 'Registrant not found.');
+
+                $data['payment_id'] = null;
+                $data['reg_id'] = $registrant->stage_id;
+                $data['amount_to_pay'] = $registrant->total_fee;
+                $data['payment_made'] = OnlinePayment::where([
+                    'reg_id' => $registrant->stage_id,
+                    'event_id' => $registrant->event_id,
+                ])->sum('amount_paid');
+                $data['approved_value'] = self::requestedApprovedValue();
 
                 return view('admin.finance.financial_clearance', $data);
 
             case 'payment_history':
+                $eventId = get_logged_in_user_event_id();
                 $data['registrant_name'] = event_registrant_name($id);
-                $data['payments'] = OnlinePayment::where(['reg_id' => $id, 'event_id' => get_logged_in_user_event_id()])
+                $data['payments'] = OnlinePayment::where(['reg_id' => $id, 'event_id' => $eventId])
                     ->orderByDesc('id')
                     ->get();
+
+                // One status for the member, from their record: paid in
+                // full needs no approval, otherwise finance's decision.
+                $totalFee = (float) (Registrant::where(['stage_id' => $id, 'event_id' => $eventId])->value('total_fee') ?? 0);
+                $paid = (float) $data['payments']->sum('amount_paid');
+                $data['member_status'] = $totalFee > 0 && $paid >= $totalFee
+                    ? 'Fully Paid'
+                    : ((int) $data['payments']->max('approved') === 2 ? 'Approved' : 'Disapproved');
 
                 return view('admin.finance.payment_history', $data);
 

@@ -14,20 +14,20 @@ class FinanceService
 {
     public function index($id, ?string $search = null)
     {
-        // One row per registrant, not per payment - a registrant who paid
-        // in several installments used to show up once per OnlinePayment
-        // row, each with the same name but only that row's own amount.
-        // approved is included via MAX() as a summary value: financialClearance()
-        // always updates every row for a reg_id together, so they're
-        // already uniform whenever this is read.
+        // One row per confirmed registrant with a fee to pay - including
+        // those who have not paid anything yet, so finance can review them
+        // and grant clearance. approved is included via MAX() as a summary
+        // value: financialClearance() always updates every row for a
+        // reg_id together, so they're already uniform whenever this is read.
         $totals = OnlinePayment::where('event_id', $id)
-            ->where('amount_to_pay', '>', 0)
-            ->selectRaw('reg_id, MAX(id) as latest_payment_id, MAX(amount_to_pay) as amount_to_pay, SUM(amount_paid) as amount_paid, MAX(approved) as approved')
+            ->selectRaw('reg_id, SUM(amount_paid) as amount_paid, MAX(approved) as approved')
             ->groupBy('reg_id')
             ->get()
             ->keyBy('reg_id');
 
-        $query = RegistrantStage::whereIn('id', $totals->keys())->orderByDesc('id');
+        $query = RegistrantStage::whereHas('stage', fn ($q) => $q->where('event_id', $id)->where('total_fee', '>', 0))
+            ->with('stage:id,stage_id,registration_no,total_fee')
+            ->orderByDesc('id');
 
         if (! empty($search)) {
             $query->where(function ($q) use ($search) {
@@ -45,9 +45,6 @@ class FinanceService
         $titleIds = $data['finances']->pluck('title')->flatMap(fn ($t) => title_ids($t))->unique();
         $data['dropdown_names'] = Dropdown::whereIn('id', $titleIds)->pluck('full_name', 'id');
 
-        $stageIds = $data['finances']->pluck('id');
-        $data['registration_numbers'] = Registrant::whereIn('stage_id', $stageIds)->pluck('registration_no', 'stage_id');
-
         return view('admin.finance.index', $data);
     }
 
@@ -57,6 +54,7 @@ class FinanceService
         // non-aggregate query, which sqlite rejects when Eloquent wraps a
         // paginated query in a count(*) subquery).
         $balanceTotals = OnlinePayment::where('event_id', $id)
+            ->actualPayments()
             ->selectRaw('reg_id, SUM(amount_to_pay) as total_to_pay, SUM(amount_paid) as total_paid')
             ->groupBy('reg_id')
             ->havingRaw('SUM(amount_to_pay) > SUM(amount_paid)')
@@ -89,25 +87,56 @@ class FinanceService
 
     public function financialClearance(array $data)
     {
-        $payment = OnlinePayment::find($data['payment_id']);
+        // Cleared either from an existing payment row (payment_id) or, for a
+        // registrant who hasn't paid anything yet, from the registrant
+        // (reg_id = registrants_stage id).
+        if (! empty($data['payment_id'])) {
+            $payment = OnlinePayment::find($data['payment_id']);
+            abort_if(! $payment, 404, 'Payment not found.');
+            $regId = $payment->reg_id;
+            $eventId = $payment->event_id;
+        } else {
+            $registrant = Registrant::where('stage_id', $data['reg_id'] ?? 0)
+                ->where('event_id', get_logged_in_user_event_id())
+                ->first();
+            abort_if(! $registrant, 404, 'Registrant not found.');
+            $regId = $registrant->stage_id;
+            $eventId = $registrant->event_id;
+        }
+
         // Only 1 (Disapproved) or 2 (Approved) are ever valid. Default to
         // 2 (Approved) when not submitted at all, matching this action's
         // sole prior behavior before the Disapproved option existed.
         $requestedApproved = (int) ($data['approved'] ?? 2);
         $approved = in_array($requestedApproved, [1, 2], true) ? $requestedApproved : 2;
+        $comment = $data['comment'] ?? null;
 
-        OnlinePayment::where([
-            'reg_id' => $payment->reg_id,
-            'event_id' => $payment->event_id,
-        ])->update([
-            'approved' => $approved,
-            'comment' => $data['comment'],
-        ]);
+        $rows = OnlinePayment::where(['reg_id' => $regId, 'event_id' => $eventId]);
+
+        if ($rows->exists()) {
+            $rows->update(['approved' => $approved, 'comment' => $comment]);
+            $subject = $payment ?? OnlinePayment::where(['reg_id' => $regId, 'event_id' => $eventId])->latest('id')->first();
+        } else {
+            // No payment yet - keep the clearance on a zero-amount row so
+            // every MAX(approved) reader (room allocation etc.) sees it.
+            $subject = OnlinePayment::create([
+                'reg_id' => $regId,
+                'payment_mode' => OnlinePayment::CLEARANCE_MODE,
+                'amount_to_pay' => 0,
+                'amount_paid' => 0,
+                'comment' => $comment,
+                'approved' => $approved,
+                'approved_at' => now()->toDateString(),
+                'batch_no' => RegistrantStage::find($regId)?->batch_no,
+                'event_total_fee' => $registrant->total_fee,
+                'event_id' => $eventId,
+            ]);
+        }
 
         activity('finance')
             ->causedBy(auth()->user())
-            ->performedOn($payment)
-            ->withProperties(['reg_id' => $payment->reg_id, 'event_id' => $payment->event_id, 'comment' => $data['comment'], 'approved' => $approved])
+            ->performedOn($subject)
+            ->withProperties(['reg_id' => $regId, 'event_id' => $eventId, 'comment' => $comment, 'approved' => $approved])
             ->log($approved === 2 ? 'Payment cleared' : 'Payment disapproved');
 
         return back()->with('success', 'Financial Clearance Successful!');
@@ -223,7 +252,7 @@ class FinanceService
             $event = get_event($eventId);
             abort_if(! $event, 404, 'Event not found.');
 
-            $data['online_payments'] = OnlinePayment::where('event_id', $eventId)->orderByDesc('date_paid')->get();
+            $data['online_payments'] = OnlinePayment::where('event_id', $eventId)->actualPayments()->orderByDesc('date_paid')->get();
             $data['finance_income'] = FinancialEpisode::where(['event_id' => $eventId, 'entry_type' => 'Income'])->orderByDesc('transaction_date')->get();
             $data['finance_expense'] = FinancialEpisode::where(['event_id' => $eventId, 'entry_type' => 'Expense'])->orderByDesc('transaction_date')->get();
             $data['finance_income_group'] = FinancialEpisode::selectRaw('transaction_type, SUM(amount) AS amount')->where(['event_id' => $eventId, 'entry_type' => 'Income'])->groupBy('transaction_type')->orderByDesc('transaction_date')->get();

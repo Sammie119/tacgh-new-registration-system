@@ -41,6 +41,7 @@ class FinancePaymentsIndexTest extends TestCase
             'registration_no' => "PAY-{$i}",
             'stage_id' => $stage->id,
             'event_id' => 1,
+            'total_fee' => 100,
         ]);
 
         return OnlinePayment::create([
@@ -113,6 +114,7 @@ class FinancePaymentsIndexTest extends TestCase
         $user = $this->financeUser();
         $payment = $this->createPayment(1, 'ZeroFee');
         $payment->update(['amount_to_pay' => 0]);
+        Registrant::where('stage_id', $payment->reg_id)->update(['total_fee' => 0]);
 
         $response = $this->actingAs($user)->get(route('payments'));
 
@@ -125,6 +127,7 @@ class FinancePaymentsIndexTest extends TestCase
         $user = $this->financeUser();
         $payment = $this->createPayment(1, 'PartialPayer');
         $payment->update(['amount_to_pay' => 200, 'amount_paid' => 100]);
+        Registrant::where('stage_id', $payment->reg_id)->update(['total_fee' => 200]);
 
         // A second payment record for the same registrant should be
         // included in the running total used to enable the Approve button.
@@ -147,6 +150,7 @@ class FinancePaymentsIndexTest extends TestCase
         $user = $this->financeUser();
         $payment = $this->createPayment(1, 'Installments');
         $payment->update(['amount_to_pay' => 300, 'amount_paid' => 100]);
+        Registrant::where('stage_id', $payment->reg_id)->update(['total_fee' => 300]);
         OnlinePayment::create([
             'reg_id' => $payment->reg_id, 'event_id' => 1, 'amount_to_pay' => 300,
             'amount_paid' => 150, 'approved' => 0, 'payment_status' => 1,
@@ -204,5 +208,66 @@ class FinancePaymentsIndexTest extends TestCase
         // the page, unrelated to any row - check for the actual <option>
         // markup the select would render instead.
         $this->assertStringNotContainsString('<option value="1"', $response->getContent());
+    }
+
+    public function test_a_registrant_who_has_not_paid_anything_is_listed_for_review(): void
+    {
+        $user = $this->financeUser();
+        $payment = $this->createPayment(1, 'NeverPaid');
+        $payment->delete();
+
+        $response = $this->actingAs($user)->get(route('payments'));
+
+        $response->assertOk();
+        $response->assertSee('NEVERPAID');
+        $response->assertSee('PAY-1');
+        $response->assertSee('Not Paid');
+        $response->assertSee('/execute_form/view/registrant_clearance/', false);
+        $response->assertSeeInOrder(['<option value="1"  selected >Disapproved</option>', '<option value="2" >Approved</option>'], false);
+    }
+
+    public function test_finance_can_clear_a_registrant_who_has_not_paid(): void
+    {
+        $user = $this->financeUser();
+        $payment = $this->createPayment(1, 'NeverPaid');
+        $stageId = $payment->reg_id;
+        $payment->delete();
+
+        $form = $this->actingAs($user)->get("/execute_form/view/registrant_clearance/{$stageId}?approved=2");
+        $form->assertOk();
+        $form->assertSee('name="reg_id"', false);
+
+        $this->actingAs($user)->post(route('financial_clearance'), [
+            'reg_id' => $stageId, 'approved' => 2, 'comment' => 'Sponsored',
+        ])->assertSessionHas('success');
+
+        $row = OnlinePayment::where('reg_id', $stageId)->sole();
+        $this->assertSame(OnlinePayment::CLEARANCE_MODE, $row->payment_mode);
+        $this->assertEquals(0, $row->amount_paid);
+        $this->assertSame(2, (int) $row->approved);
+
+        // Changing the decision updates the same row rather than adding another.
+        $this->actingAs($user)->post(route('financial_clearance'), [
+            'reg_id' => $stageId, 'approved' => 1, 'comment' => 'Revoked',
+        ]);
+        $this->assertSame(1, OnlinePayment::where('reg_id', $stageId)->count());
+        $this->assertSame(1, (int) OnlinePayment::where('reg_id', $stageId)->value('approved'));
+
+        $this->actingAs($user)->get(route('payments'))
+            ->assertSeeInOrder(['<option value="1"  selected >Disapproved</option>', '<option value="2" >Approved</option>'], false);
+    }
+
+    public function test_clearing_a_registrant_from_another_event_is_rejected(): void
+    {
+        $user = $this->financeUser();
+        $payment = $this->createPayment(1, 'OtherEvent');
+        Registrant::where('stage_id', $payment->reg_id)->update(['event_id' => 2]);
+        $payment->delete();
+
+        $this->actingAs($user)->post(route('financial_clearance'), [
+            'reg_id' => $payment->reg_id, 'approved' => 2,
+        ])->assertNotFound();
+
+        $this->assertSame(0, OnlinePayment::count());
     }
 }
