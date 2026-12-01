@@ -24,7 +24,7 @@
             // Ajax Request
             const url = button.getAttribute('data-bs-url2')
             $.get(`${url}`, function(result) {
-                $(".modal-body").html(result);
+                $(exampleModalToggle).find(".modal-body").html(result);
             })
 
             // Set Modal title
