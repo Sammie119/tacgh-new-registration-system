@@ -228,13 +228,23 @@ class BatchRoomAllocationTest extends TestCase
             'batch_no' => 1, 'event_id' => $event->id, 'email' => 'batch@example.com',
             'confirmed' => 'No', 'token' => 'BTOK123', 'total_registration_fees' => 0,
         ]);
-        [$stage, $registrant] = $this->createBatchMember($event, 1, 'TOK1');
+        // Real fee types so the member has an age (vw_registration joins on them).
+        $fees = fn ($type) => EventFees::create([
+            'event_id' => $event->id, 'fee_type' => $type, 'description' => 'Standard',
+            'fee_amount' => 0, 'active_flag' => 1, 'created_by' => 1, 'updated_by' => 1,
+        ])->id;
+        [$stage, $registrant] = $this->createBatchMember($event, 1, 'TOK1', [], [
+            'accommodation_type' => $fees('accommodation'), 'registration_type' => $fees('registration_fee'),
+        ]);
         OnlinePayment::create(['reg_id' => $stage->id, 'event_id' => $event->id, 'amount_paid' => 100, 'amount_to_pay' => 100]);
 
         $response = $this->actingAs($user)->post(route('batch_room_allocation.assign'), ['batch_no' => 1]);
 
-        $response->assertSessionHas('success', function ($message) {
-            return str_contains($message, '1 had no available room');
+        // Reported as a problem, with the reason and what to check.
+        $response->assertSessionHas('error', function ($message) {
+            return str_contains($message, 'not placed: no free bed that automatic allocation can use for')
+                && str_contains($message, 'or place them by hand')
+                && ! str_contains($message, 'rooms:check');
         });
         $this->assertNull($registrant->fresh()->room_no);
     }

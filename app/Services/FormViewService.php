@@ -16,6 +16,7 @@ use App\Models\Admin\Promotion;
 use App\Models\Registrant;
 use App\Models\RegistrantStage;
 use App\Models\User;
+use App\Services\Admin\AccommodationService;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -199,30 +200,18 @@ class FormViewService
                 return view('admin.event.details', $data);
 
             case 'batch_registrants':
+                $eventId = get_logged_in_user_event_id();
                 $data['batch_no'] = $id;
-                $data['registrants'] = RegistrantStage::where('batch_no', $id)
-                    ->where('event_id', get_logged_in_user_event_id())
+                $stages = RegistrantStage::where('batch_no', $id)
+                    ->where('event_id', $eventId)
                     ->orderBy('id')
                     ->get();
 
-                $data['confirmed_registrants'] = Registrant::whereIn('stage_id', $data['registrants']->pluck('id'))
-                    ->orderByDesc('id') // keyBy keeps the last row: the earliest record wins
-                    ->get()->keyBy('stage_id');
-
-                // Same rule as AssignRoomEpisodeService::addRoomMate()/the
-                // Finances page: full payment or finance approval, per
-                // registrant.
-                $stageIds = $data['registrants']->pluck('id');
-
-                $data['paid_totals'] = OnlinePayment::whereIn('reg_id', $stageIds)
-                    ->selectRaw('reg_id, SUM(amount_paid) as total_paid')
-                    ->groupBy('reg_id')
-                    ->pluck('total_paid', 'reg_id');
-
-                $data['approved_totals'] = OnlinePayment::whereIn('reg_id', $stageIds)
-                    ->selectRaw('reg_id, MAX(approved) as approved')
-                    ->groupBy('reg_id')
-                    ->pluck('approved', 'reg_id');
+                // Same statuses as the Batch Room Allocation table, loaded in
+                // a fixed number of queries.
+                $data['members'] = app(AccommodationService::class)->batchMembers($stages, $eventId);
+                $data['room_names'] = room_names($data['members']->pluck('room_id'));
+                $data['title_names'] = Dropdown::whereIn('id', $stages->pluck('title')->flatMap(fn ($t) => title_ids($t))->unique())->pluck('full_name', 'id');
 
                 return view('admin.accommodation.batch_registrants', $data);
 

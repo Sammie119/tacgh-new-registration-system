@@ -12,7 +12,8 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Health check for room allocation data. Always reports; with --fix it
+ * Health check for room allocation data. Always reports (including setup
+ * that stops automatic allocation placing people); with --fix it
  * makes only two safe repairs:
  *  - clear a room number left on a person's record when they have no
  *    active room assignment (left behind when a roommate was removed);
@@ -87,6 +88,22 @@ class RoomsCheck extends Command
                 ->whereRaw('total_occupants < (SELECT COUNT(*) FROM assigned_room_episodes a WHERE a.room_id = accommodation_rooms.id AND a.event_id = ? AND a.active_flag = 1 AND a.deleted_at IS NULL)', [$eventId])
                 ->get(['id']);
             $this->line("  Over-full rooms: {$overFull->count()}".($overFull->isNotEmpty() ? ' ('.$overFull->map(fn ($r) => get_room_number($r->id))->implode('; ').')' : ''));
+
+            // 4. Free beds that automatic allocation can't use because the
+            // block isn't Active (report only).
+            $venueId = Event::withTrashed()->find($eventId)?->venue_id;
+            $blockedFree = DB::table('accommodation_blocks as b')
+                ->join('accommodations as res', 'res.id', '=', 'b.residence_id')
+                ->join('accommodation_rooms as rm', 'rm.block_id', '=', 'b.id')
+                ->where('res.venue_id', $venueId)
+                ->where('b.status', '!=', 'Active')
+                ->whereNull('rm.deleted_at')
+                ->selectRaw('res.name as residence, b.name as block, b.status, SUM(rm.total_occupants - (SELECT COUNT(*) FROM assigned_room_episodes a WHERE a.room_id = rm.id AND a.event_id = ? AND a.active_flag = 1 AND a.deleted_at IS NULL)) as free', [$eventId])
+                ->groupBy('res.name', 'b.name', 'b.status')
+                ->havingRaw('SUM(rm.total_occupants - (SELECT COUNT(*) FROM assigned_room_episodes a WHERE a.room_id = rm.id AND a.event_id = ? AND a.active_flag = 1 AND a.deleted_at IS NULL)) > 0', [$eventId])
+                ->get();
+            $this->line('  Free beds in blocks automatic allocation skips (status not Active): '.(int) $blockedFree->sum('free')
+                .($blockedFree->isNotEmpty() ? ' ('.$blockedFree->map(fn ($b) => "{$b->residence} / {$b->block}: {$b->free} free, {$b->status}")->implode('; ').')' : ''));
         }
 
         // 4. Room totals (venue-wide, not per event).
@@ -98,7 +115,7 @@ class RoomsCheck extends Command
             $this->line("  {$r->name}: shows {$r->total_rooms}, has {$r->rooms_count}");
         }
         foreach ($wrongBlocks as $b) {
-            $this->line("  Block {$b->name}: shows {$b->total_rooms}, has {$b->rooms_count}");
+            $this->line("  {$b->name} (block): shows {$b->total_rooms}, has {$b->rooms_count}");
         }
         $this->line("  Totals that don't match: {$wrongResidences->count()} residence(s), {$wrongBlocks->count()} block(s)");
         if ($fix) {
@@ -115,6 +132,23 @@ class RoomsCheck extends Command
             ->whereColumn('accommodation_rooms.gender', '!=', 'accommodation_blocks.gender')
             ->count();
         $this->line("  Rooms tagged with a different gender from their block: {$mismatch} (not changed)");
+
+        // 6. Residence tagged Male/Female but holding blocks for others.
+        // Automatic allocation filters residences by gender first, so e.g. a
+        // Male residence with a Female block never gets women placed there.
+        $strict = Accommodation::whereIn('gender', ['M', 'F'])->get()->map(function ($residence) {
+            $others = AccommodationBlock::where('residence_id', $residence->id)
+                ->where('gender', '!=', $residence->gender)
+                ->pluck('name');
+
+            return $others->isEmpty() ? null : [$residence, $others];
+        })->filter();
+        foreach ($strict as [$residence, $others]) {
+            $tag = $residence->gender === 'M' ? 'Male' : 'Female';
+            $locked = $residence->gender === 'M' ? 'women' : 'men';
+            $this->line("  {$residence->name} is tagged {$tag} but has blocks {$others->implode(', ')} for others: automatic allocation can't place {$locked} there. Set the residence to Mixed if that's intended.");
+        }
+        $this->line("  Residences stricter than their own blocks: {$strict->count()} (not changed)");
 
         $this->newLine();
         $this->line($fix ? 'Done. Only stale room numbers and room totals were changed.' : 'Nothing was changed. Run with --fix to clear stale room numbers and recount room totals.');

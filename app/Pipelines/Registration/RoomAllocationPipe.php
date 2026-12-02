@@ -104,7 +104,15 @@ class RoomAllocationPipe
                         return 'unavailable';
                     }
 
-                    if ($data['confirmed_registrant']->room_no == $room->id) {
+                    // Judge "already placed" from a real active assignment, not
+                    // registrants.room_no, which can be left behind after a
+                    // roommate was removed.
+                    $alreadyPlaced = AssignedRoomEpisode::where([
+                        'event_id' => $event['id'],
+                        'registrant_id' => $data['confirmed_registrant']->id,
+                        'active_flag' => 1,
+                    ])->exists();
+                    if ($alreadyPlaced) {
                         return 'already_assigned';
                     }
 

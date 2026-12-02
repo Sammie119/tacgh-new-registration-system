@@ -12,6 +12,7 @@ use App\Models\Admin\Event;
 use App\Models\Admin\EventFees;
 use App\Models\RegistrantStage;
 use App\Models\User;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Session;
 use Spatie\Permission\Models\Permission;
@@ -279,5 +280,26 @@ if (! function_exists('event_registrant_age')) {
 
         return null;
 
+    }
+}
+
+if (! function_exists('room_names')) {
+    /**
+     * "A12 in GUSS, Block A" for many rooms in one query (get_room_number()
+     * does one room at a time). COALESCE: CONCAT is NULL if any part is,
+     * and most rooms have no prefix/suffix.
+     */
+    function room_names($roomIds): Collection
+    {
+        $roomIds = collect($roomIds)->filter()->unique()->values();
+        if ($roomIds->isEmpty()) {
+            return collect();
+        }
+
+        return AccommodationRoom::whereIn('accommodation_rooms.id', $roomIds)
+            ->join('accommodations', 'accommodations.id', '=', 'accommodation_rooms.residence_id')
+            ->join('accommodation_blocks', 'accommodation_blocks.id', '=', 'accommodation_rooms.block_id')
+            ->selectRaw("accommodation_rooms.id, CONCAT(COALESCE(accommodation_rooms.prefix, ''), accommodation_rooms.room_no, COALESCE(accommodation_rooms.suffix, ''), ' in ', accommodations.name, ', ', accommodation_blocks.name) as room_name")
+            ->pluck('room_name', 'accommodation_rooms.id');
     }
 }

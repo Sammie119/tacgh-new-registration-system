@@ -16,6 +16,8 @@ use App\Models\BatchLog;
 use App\Models\Registrant;
 use App\Models\RegistrantStage;
 use App\Pipelines\Registration\RoomAllocationPipe;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Maatwebsite\Excel\Facades\Excel;
 
 class AccommodationService
@@ -352,48 +354,32 @@ class AccommodationService
         return $data;
     }
 
+    /** Member statuses on Batch Room Allocation, in the order they're decided. */
+    public const BATCH_STATUSES = [
+        'unconfirmed' => 'Not confirmed',
+        'placed' => 'Placed',
+        'no_room_needed' => 'No room needed',
+        'awaiting_payment' => 'Awaiting payment',
+        'under_6' => 'Under 6 (with parent)',
+        'no_age' => 'Age unknown',
+        'eligible' => 'Eligible now',
+    ];
+
     public function batchRoomAllocationIndex($eventId)
     {
         $data['batches'] = BatchLog::where('event_id', $eventId)
             ->orderByDesc('id')
             ->paginate(50)->withQueryString();
 
-        $batchNos = $data['batches']->pluck('batch_no');
-
-        // Batch-resolve every count needed for the table in a handful of
-        // queries total, regardless of page size - no query per row.
-        $stages = RegistrantStage::whereIn('batch_no', $batchNos)
+        // Everything for the visible batches in a fixed number of queries.
+        $stages = RegistrantStage::where('event_id', $eventId)
+            ->whereIn('batch_no', $data['batches']->pluck('batch_no'))
             ->where('need_accommodation', 1)
-            ->get(['id', 'batch_no']);
+            ->get(['id', 'batch_no', 'gender']);
 
-        $registrants = Registrant::whereIn('stage_id', $stages->pluck('id'))
-            ->orderByDesc('id') // keyBy keeps the last row: the earliest record wins
-            ->get(['id', 'stage_id', 'room_no', 'total_fee'])->keyBy('stage_id');
-
-        $paidTotals = OnlinePayment::whereIn('reg_id', $stages->pluck('id'))
-            ->selectRaw('reg_id, SUM(amount_paid) as total_paid')
-            ->groupBy('reg_id')
-            ->pluck('total_paid', 'reg_id');
-
-        // Same rule as AssignRoomEpisodeService::addRoomMate(): full payment
-        // needs no approval, a partial payment does (approved == 2) - a
-        // registrant missing an OnlinePayment row entirely defaults to
-        // not-approved (1), same as addRoomMate()'s `?? 1`.
-        $approvedTotals = OnlinePayment::whereIn('reg_id', $stages->pluck('id'))
-            ->selectRaw('reg_id, MAX(approved) as approved')
-            ->groupBy('reg_id')
-            ->pluck('approved', 'reg_id');
-
-        $data['needing_accommodation_counts'] = $stages->countBy('batch_no');
-
-        $data['eligible_counts'] = $stages->groupBy('batch_no')->map(
-            fn ($group) => $group->filter(function ($stage) use ($registrants, $paidTotals, $approvedTotals) {
-                $registrant = $registrants->get($stage->id);
-
-                return $registrant && empty($registrant->room_no)
-                    && Utils::isEligibleForRoomAllocation($registrant->total_fee, $paidTotals[$stage->id] ?? 0, $approvedTotals[$stage->id] ?? 1);
-            })->count()
-        );
+        $members = $this->batchMembers($stages, $eventId);
+        $data['status_counts'] = $members->groupBy(fn ($m) => $m->stage->batch_no)
+            ->map(fn ($group) => $group->countBy('status'));
 
         return view('admin.accommodation.batch_room_allocation', $data);
     }
@@ -406,54 +392,101 @@ class AccommodationService
         }
 
         // Only which batch to process comes from the client - every
-        // registrant's eligibility (paid, needs accommodation, no room
-        // yet) is re-derived here rather than trusted from anywhere else.
+        // member's eligibility is re-derived here.
         $stages = RegistrantStage::where('event_id', $eventId)
             ->where('batch_no', $batchNo)
             ->where('need_accommodation', 1)
             ->get();
+        $members = $this->batchMembers($stages, $eventId);
 
-        $registrants = Registrant::whereIn('stage_id', $stages->pluck('id'))->orderByDesc('id')->get()->keyBy('stage_id');
-
-        $paidTotals = OnlinePayment::whereIn('reg_id', $stages->pluck('id'))
-            ->selectRaw('reg_id, SUM(amount_paid) as total_paid')
-            ->groupBy('reg_id')
-            ->pluck('total_paid', 'reg_id');
-
-        // Same rule as AssignRoomEpisodeService::addRoomMate() and the
-        // eligibility count above: full payment needs no approval, a
-        // partial payment does.
-        $approvedTotals = OnlinePayment::whereIn('reg_id', $stages->pluck('id'))
-            ->selectRaw('reg_id, MAX(approved) as approved')
-            ->groupBy('reg_id')
-            ->pluck('approved', 'reg_id');
-
-        $assigned = 0;
-        $skipped = 0;
-
-        foreach ($stages as $stage) {
-            $registrant = $registrants->get($stage->id);
-            if (! $registrant || ! empty($registrant->room_no)) {
-                continue;
-            }
-
-            if (! Utils::isEligibleForRoomAllocation($registrant->total_fee, $paidTotals[$stage->id] ?? 0, $approvedTotals[$stage->id] ?? 1)) {
-                continue;
-            }
-
+        $placed = 0;
+        $notPlaced = collect(); // gender => count
+        foreach ($members->where('status', 'eligible') as $member) {
             (new RoomAllocationPipe)->autoRoomAllocation([
-                'registrant' => $stage,
-                'confirmed_registrant' => $registrant,
+                'registrant' => $member->stage,
+                'confirmed_registrant' => $member->record,
             ]);
 
-            $registrant->refresh()->room_no ? $assigned++ : $skipped++;
+            if (AssignedRoomEpisode::where(['event_id' => $eventId, 'registrant_id' => $member->record->id, 'active_flag' => 1])->exists()) {
+                $placed++;
+            } else {
+                $notPlaced[$member->gender] = ($notPlaced[$member->gender] ?? 0) + 1;
+            }
         }
 
-        $message = ($assigned || $skipped)
-            ? "Assigned rooms for {$assigned} registrant(s)."
-                .($skipped ? " {$skipped} had no available room." : '')
-            : 'No registrants in this batch are currently eligible for room assignment.';
+        $counts = $members->countBy('status');
+        $lines = [];
+        if ($placed) {
+            $lines[] = "Placed {$placed} ".Str::plural('person', $placed).'.';
+        }
+        foreach ($notPlaced as $gender => $count) {
+            $who = $gender === 'M' ? ($count === 1 ? 'man' : 'men') : ($count === 1 ? 'woman' : 'women');
+            $lines[] = "{$count} {$who} not placed: no free bed that automatic allocation can use for ".($gender === 'M' ? 'men' : 'women')
+                .'. Check the residence/block/room gender and blocks set to "Blocked", or place them by hand.';
+        }
+        foreach (['under_6' => 'under 6, staying with a parent (place by hand if needed)', 'no_age' => 'with no age on record (check date of birth and fees), not placed automatically', 'awaiting_payment' => 'awaiting payment or finance clearance', 'unconfirmed' => 'not yet confirmed'] as $status => $text) {
+            if ($counts[$status] ?? 0) {
+                $lines[] = "{$counts[$status]} {$text}.";
+            }
+        }
+        if (! $lines) {
+            $lines[] = 'Everyone in this batch who needs a room already has one.';
+        }
 
-        return back()->with('success', $message);
+        return back()->with($notPlaced->isNotEmpty() ? 'error' : 'success', implode(' ', $lines));
+    }
+
+    /**
+     * Each member's room-allocation status, using the same rules as
+     * automatic allocation (RoomAllocationPipe) so the page never counts
+     * someone as "eligible" who can't actually be placed:
+     *  - judged from actual room assignments, not registrants.room_no
+     *    (which can be left behind);
+     *  - paid in full or cleared by finance (Utils::isEligibleForRoomAllocation);
+     *  - 6 or older (younger children stay with a parent).
+     */
+    public function batchMembers($stages, $eventId)
+    {
+        $stageIds = $stages->pluck('id');
+        $records = Registrant::whereIn('id', Registrant::primaryIdsFor($eventId))
+            ->whereIn('stage_id', $stageIds)
+            ->get()->keyBy('stage_id');
+        $roomByRegistrant = AssignedRoomEpisode::where(['event_id' => $eventId, 'active_flag' => 1])
+            ->whereIn('registrant_id', $records->pluck('id'))
+            ->pluck('room_id', 'registrant_id');
+        $paid = OnlinePayment::whereIn('reg_id', $stageIds)
+            ->selectRaw('reg_id, SUM(amount_paid) as paid, MAX(approved) as approved')
+            ->groupBy('reg_id')->get()->keyBy('reg_id');
+        $ages = DB::table('vw_registration')->whereIn('stage_id', $stageIds)->pluck('age', 'stage_id');
+
+        return $stages->map(function ($stage) use ($records, $roomByRegistrant, $paid, $ages) {
+            $record = $records->get($stage->id);
+            $roomId = $record ? ($roomByRegistrant[$record->id] ?? null) : null;
+            $amountPaid = (float) ($paid[$stage->id]->paid ?? 0);
+            $approved = (int) ($paid[$stage->id]->approved ?? 1);
+            $age = $ages[$stage->id] ?? null;
+            $paidUp = $record && Utils::isEligibleForRoomAllocation($record->total_fee, $amountPaid, $approved);
+
+            $status = match (true) {
+                ! $record => 'unconfirmed',
+                (bool) $roomId => 'placed',
+                (int) ($stage->need_accommodation ?? 1) !== 1 => 'no_room_needed',
+                ! $paidUp => 'awaiting_payment',
+                $age === null => 'no_age',
+                (int) $age < 6 => 'under_6',
+                default => 'eligible',
+            };
+
+            return (object) [
+                'stage' => $stage,
+                'record' => $record,
+                'room_id' => $roomId,
+                'gender' => (int) $stage->gender === 3 ? 'M' : 'F',
+                'age' => $age,
+                'fully_paid' => $record && (float) $record->total_fee > 0 && $amountPaid >= (float) $record->total_fee,
+                'cleared' => $approved === 2,
+                'status' => $status,
+            ];
+        });
     }
 }

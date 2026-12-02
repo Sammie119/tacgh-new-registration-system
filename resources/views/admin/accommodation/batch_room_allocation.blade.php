@@ -16,6 +16,8 @@
         </div><!-- End Page Title -->
 
         <x-notify-error :messages="$errors->all()" />
+        <x-notify-error :messages="Session::get('success')" :type="1"/>
+        <x-notify-error :messages="Session::get('error')" :type="2"/>
 
         <section class="section">
             <div class="row">
@@ -25,34 +27,62 @@
                         <div class="card-body">
                             <h5 class="card-title">Batches</h5>
 
+                            <p class="small text-muted mb-2">
+                                Counts are for members who asked for accommodation. <strong>Eligible now</strong> = confirmed, paid in full or cleared by finance,
+                                aged 6 or over and not yet in a room - the people "Assign Rooms" will try to place.
+                            </p>
                             <x-result-count :paginator="$batches" label="batches" />
-                            <table class="table">
+                            <div class="table-responsive">
+                            <table class="table align-middle">
                                 <thead>
                                 <tr>
                                     <th class="no-sort">#</th>
                                     <th>Batch No.</th>
-                                    <th>Coordinator Email</th>
-                                    <th>Coordinator Phone</th>
-                                    <th>Needing Accommodation</th>
-                                    <th>Eligible Now</th>
-                                    <th class="no-sort">Registrants</th>
+                                    <th>Coordinator</th>
+                                    <th class="text-center">Need a room</th>
+                                    <th class="text-center">Placed</th>
+                                    <th class="text-center">Eligible now</th>
+                                    <th class="text-center">Awaiting payment</th>
+                                    <th class="text-center">Not confirmed</th>
+                                    <th class="text-center" title="Children under 6 stay with a parent and aren't placed automatically">Under 6</th>
+                                    <th class="no-sort">Members</th>
                                     <th class="no-sort">Action</th>
                                 </tr>
                                 </thead>
                                 <tbody>
                                 @forelse($batches as $key => $batch)
                                     @php
-                                        $needingCount = $needing_accommodation_counts[$batch->batch_no] ?? 0;
-                                        $eligibleCount = $eligible_counts[$batch->batch_no] ?? 0;
+                                        $counts = $status_counts[$batch->batch_no] ?? collect();
+                                        $needing = $counts->sum();
+                                        $eligibleCount = $counts['eligible'] ?? 0;
+                                        $placedCount = $counts['placed'] ?? 0;
+                                        $youngCount = ($counts['under_6'] ?? 0) + ($counts['no_age'] ?? 0);
                                     @endphp
-                                    <tr>
-                                        <td style="width: 40px">{{ ++$key }}</td>
-                                        <td>{{ $batch->batch_no }}</td>
-                                        <td>{{ $batch->email }}</td>
-                                        <td>{{ $batch->phone_number }}</td>
-                                        <td>{{ $needingCount }}</td>
-                                        <td>{{ $eligibleCount }}</td>
-                                        <td style="width: 140px">
+                                    <tr data-batch="{{ $batch->batch_no }}">
+                                        <td style="width: 40px">{{ $batches->firstItem() + $key }}</td>
+                                        <td class="text-nowrap">{{ $batch->batch_no }}</td>
+                                        <td class="small">
+                                            <div>{{ $batch->email }}</div>
+                                            <div class="text-muted">{{ $batch->phone_number }}</div>
+                                        </td>
+                                        <td class="text-center">{{ $needing }}</td>
+                                        <td class="text-center">
+                                            {{ $placedCount }}
+                                            @if($needing > 0 && $placedCount === $needing)
+                                                <i class="bi bi-check-circle-fill text-success" title="Everyone who needs a room has one"></i>
+                                            @endif
+                                        </td>
+                                        <td class="text-center">
+                                            @if($eligibleCount)
+                                                <span class="badge bg-success">{{ $eligibleCount }}</span>
+                                            @else
+                                                0
+                                            @endif
+                                        </td>
+                                        <td class="text-center">{{ $counts['awaiting_payment'] ?? 0 }}</td>
+                                        <td class="text-center">{{ $counts['unconfirmed'] ?? 0 }}</td>
+                                        <td class="text-center" @if($counts['no_age'] ?? 0) title="{{ $counts['no_age'] }} with no age on record" @endif>{{ $youngCount }}</td>
+                                        <td style="width: 100px">
                                             <x-button
                                                 type='button'
                                                 class="btn-info btn-sm"
@@ -60,13 +90,13 @@
                                                 name="View"
                                                 data-bs-toggle="modal"
                                                 data-bs-target="#exampleModal"
-                                                data-bs-title="Registrants in Batch {{ $batch->batch_no }}"
+                                                data-bs-title="Batch {{ $batch->batch_no }}"
                                                 data-bs-url="/execute_form/view/batch_registrants/{{ $batch->batch_no }}"
                                                 data-bs-size="modal-lg"
-                                                title="View every registrant in this batch and their assigned room"
+                                                title="Every member of this batch, their status and room"
                                             />
                                         </td>
-                                        <td style="width: 160px">
+                                        <td style="width: 150px">
                                             @if($eligibleCount > 0)
                                                 <form method="POST" action="{{ route('batch_room_allocation.assign') }}">
                                                     @csrf
@@ -76,7 +106,7 @@
                                                         class="btn-success btn-sm"
                                                         icon="ri-hotel-bed-fill fs-5"
                                                         name="Assign Rooms"
-                                                        title="Assign rooms to every eligible registrant in this batch"
+                                                        title="Try to place the {{ $eligibleCount }} eligible member(s) automatically"
                                                     />
                                                 </form>
                                             @else
@@ -86,11 +116,12 @@
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="8">No Data Found</td>
+                                        <td colspan="11">No batches for this event yet.</td>
                                     </tr>
                                 @endforelse
                                 </tbody>
                             </table>
+                            </div>
 
                             {{ $batches->links() }}
                         </div>

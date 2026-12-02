@@ -1,51 +1,64 @@
+@php
+    $labels = \App\Services\Admin\AccommodationService::BATCH_STATUSES;
+    $badges = [
+        'placed' => 'bg-success', 'eligible' => 'bg-primary', 'awaiting_payment' => 'bg-warning text-dark',
+        'under_6' => 'bg-info text-dark', 'no_age' => 'bg-secondary', 'unconfirmed' => 'bg-light text-secondary border',
+        'no_room_needed' => 'bg-light text-secondary border',
+    ];
+@endphp
 <div>
-    <h5>Registrants in Batch {{ $batch_no }}</h5>
+    <div class="d-flex flex-wrap gap-2 mb-3 small">
+        @foreach($members->countBy('status') as $status => $count)
+            <span class="badge {{ $badges[$status] ?? 'bg-secondary' }}">{{ $labels[$status] ?? $status }}: {{ $count }}</span>
+        @endforeach
+    </div>
 
     <div class="table-responsive">
-        <table class="table table-sm">
+        <table class="table table-sm align-middle">
             <thead>
             <tr>
                 <th>#</th>
                 <th>Name</th>
-                <th>Confirmed</th>
+                <th>Payment</th>
                 <th>Status</th>
                 <th>Room</th>
             </tr>
             </thead>
             <tbody>
-            @forelse($registrants as $key => $registrant)
-                @php
-                    $confirmed = $confirmed_registrants->get($registrant->id);
-                    $roomName = $confirmed?->room_no ? get_room_number($confirmed->room_no) : null;
-
-                    $paid = $paid_totals[$registrant->id] ?? 0;
-                    $approvedValue = (int) ($approved_totals[$registrant->id] ?? 1);
-                    $fullyPaid = $confirmed && $confirmed->total_fee > 0 && $paid >= $confirmed->total_fee;
-                @endphp
-                <tr>
-                    <td>{{ ++$key }}</td>
-                    <td>{{ event_registrant_name($registrant->id) }}</td>
-                    <td>{{ $registrant->confirmed }}</td>
+            @forelse($members as $key => $member)
+                @php $person = $member->stage; @endphp
+                <tr data-status="{{ $member->status }}">
+                    <td>{{ $key + 1 }}</td>
                     <td>
-                        @if($fullyPaid)
-                            <span class="badge bg-success">Full</span>
-                        @elseif($approvedValue === 2)
-                            <span class="badge bg-primary">Approved</span>
+                        {{ strtoupper(trim(preg_replace('/\s+/', ' ', title_names($person->title, $title_names).' '.$person->first_name.' '.$person->other_names.' '.$person->surname))) }}
+                        <div class="small text-muted">
+                            {{ $member->record->registration_no ?? 'Not registered yet' }}
+                            @if($member->age !== null) · age {{ $member->age }} @endif
+                        </div>
+                    </td>
+                    <td class="small">
+                        @if(! $member->record)
+                            —
+                        @elseif($member->fully_paid)
+                            Paid in full
+                        @elseif($member->cleared)
+                            Cleared by finance
                         @else
-                            <span class="badge bg-danger">Disapproved</span>
+                            Not paid / not cleared
                         @endif
                     </td>
-                    <td>
-                        @if($roomName)
-                            {{ $roomName }}
+                    <td><span class="badge {{ $badges[$member->status] ?? 'bg-secondary' }}">{{ $labels[$member->status] ?? $member->status }}</span></td>
+                    <td class="small">
+                        @if($member->room_id)
+                            {{ $room_names[$member->room_id] ?? 'Room '.$member->room_id }}
                         @else
-                            <span class="text-muted">Not Assigned</span>
+                            <span class="text-muted">Not placed</span>
                         @endif
                     </td>
                 </tr>
             @empty
                 <tr>
-                    <td colspan="5">No Data Found</td>
+                    <td colspan="5" class="text-muted">No members in this batch.</td>
                 </tr>
             @endforelse
             </tbody>
