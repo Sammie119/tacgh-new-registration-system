@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\DownloadController;
 use App\Http\Controllers\Admin\ResponseController;
 use App\Http\Controllers\RegistrantController;
+use App\Models\Admin\Event;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -17,7 +18,7 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::get('/', function () {
-    return view('welcome');
+    return view('welcome', ['flyerUrl' => Event::landingFlyerUrl()]);
 });
 
 Route::get('/registrant_login', function () {
