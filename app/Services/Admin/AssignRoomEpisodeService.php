@@ -158,13 +158,12 @@ class AssignRoomEpisodeService
         return [Registrant::primaryFor($matches->first()->stage_id, $eventId), null];
     }
 
+    /** The person's active room assignment, on any of their registration records. */
     private function activeEpisode(Registrant $registrant, $eventId): ?AssignedRoomEpisode
     {
-        return AssignedRoomEpisode::where([
-            'event_id' => $eventId,
-            'registrant_id' => $registrant->id,
-            'active_flag' => 1,
-        ])->first();
+        return AssignedRoomEpisode::where(['event_id' => $eventId, 'active_flag' => 1])
+            ->whereIn('registrant_id', Registrant::where(['stage_id' => $registrant->stage_id, 'event_id' => $eventId])->select('id'))
+            ->first();
     }
 
     /**

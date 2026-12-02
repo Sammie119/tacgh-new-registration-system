@@ -12,164 +12,164 @@ use App\Models\Admin\AssignedRoomEpisode;
 use App\Models\Admin\Dropdown;
 use App\Models\Admin\Event;
 use App\Models\Admin\EventFees;
+use App\Models\Registrant;
+use App\Models\RegistrantStage;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * Automatic room allocation, run after someone pays (or is cleared) and
+ * from Batch Room Allocation.
+ */
 class RoomAllocationPipe
 {
     use SMSNotify;
 
-    public function autoRoomAllocation(array $data)
+    /** Outcomes of autoRoomAllocation(). */
+    public const PLACED = 'placed';
+
+    public const ALREADY_PLACED = 'already_placed';
+
+    public const NOT_NEEDED = 'not_needed';
+
+    public const UNDER_6 = 'under_6';
+
+    public const NO_ROOM = 'no_room';                 // no usable free bed for their gender
+
+    public const ROOM_TYPE_FULL = 'room_type_full';   // paid for a room type whose rooms are full
+
+    public const NOT_FOUND = 'not_found';
+
+    /**
+     * Try to place one person. Returns one of the outcome constants above.
+     *
+     * Rules:
+     *  - only people who asked for accommodation, aged 6+ (younger children
+     *    stay with a parent);
+     *  - never a second bed: "already placed" means an active assignment on
+     *    any of the person's registration records;
+     *  - residence, block and room must suit their gender, the block must be
+     *    Active and the room not Blocked;
+     *  - if Special rooms are set up at the venue for the accommodation
+     *    option they paid for, only those rooms are used - when they're
+     *    full the person waits for staff rather than being downgraded.
+     *    Options with no Special rooms set up use Regular rooms.
+     *
+     * The person's details are read from the database rather than from
+     * $data['registrant'], which some callers fill from a form.
+     */
+    public function autoRoomAllocation(array $data): string
     {
-        $registrant = $data['registrant'];
-        $gender = ($registrant['gender'] == 3) ? 'M' : 'F';
-
-        if (event_registrant_age($registrant['id']) < 6) {
-            return false;
+        $record = $data['confirmed_registrant'] ?? null;
+        $record = $record ? Registrant::find($record->id) : null;
+        $stage = $record ? RegistrantStage::find($record->stage_id) : null;
+        if (! $record || ! $stage) {
+            return self::NOT_FOUND;
         }
 
-        $event = Event::select('id', 'venue_id')->where('id', $registrant['event_id'])->first();
+        if ((int) $stage->need_accommodation !== 1) {
+            return self::NOT_NEEDED;
+        }
+        if ((event_registrant_age($stage->id) ?? 0) < 6) {
+            return self::UNDER_6;
+        }
+
+        $event = Event::select('id', 'venue_id')->find($record->event_id);
         if (! $event) {
-            return false;
+            return self::NOT_FOUND;
         }
-        $event = $event->toArray();
 
-        // Get Accommodation type of Room
-        $accommodation_type = $data['confirmed_registrant']->accommodation_type;
-        $acc_type = EventFees::find($accommodation_type)?->description ?? '';
+        if ($this->isPlaced($stage->id, $event->id)) {
+            return self::ALREADY_PLACED;
+        }
 
-        $residences = Accommodation::where('venue_id', '=', $event['venue_id'])
-            ->where(function ($query) use ($gender) {
-                $query->where('gender', $gender)
-                    ->orWhere('gender', 'A');
-            })
-            ->where('active_flag', 1)
-            ->orderBy('id', 'asc')
-            ->pluck('id')->toArray();
+        $gender = (int) $stage->gender === 3 ? 'M' : 'F';
+        $forGender = fn ($query, $column = 'gender') => $query->where(fn ($q) => $q->where($column, $gender)->orWhere($column, 'A'));
 
-        $blocks = AccommodationBlock::whereIn('residence_id', $residences)
-            ->where(function ($query) use ($gender) {
-                $query->where('gender', $gender)
-                    ->orWhere('gender', 'A');
-            })
-            ->where('status', 'Active')
-            ->pluck('id')->toArray();
+        $venueResidences = Accommodation::where('venue_id', $event->venue_id)->pluck('id');
+        $residences = Accommodation::whereIn('id', $venueResidences)->where('active_flag', 1)
+            ->where(fn ($q) => $forGender($q))->pluck('id');
+        $blocks = AccommodationBlock::whereIn('residence_id', $residences)->where('status', 'Active')
+            ->where(fn ($q) => $forGender($q))->pluck('id');
 
-        // Get all unfull rooms based on gender and residence
-        $unfull = AccommodationRoom::where(function ($query) use ($gender) {
-            $query->where('gender', "$gender")
-                ->orWhere('gender', 'A');
-        })
-            ->whereRaw('total_occupants > (SELECT count(id) FROM assigned_room_episodes WHERE room_id = accommodation_rooms.id AND event_id = ? AND active_flag = 1 AND deleted_at IS NULL)', [$event['id']])
-            ->whereIn('residence_id', $residences)
+        $free = AccommodationRoom::whereIn('residence_id', $residences)
             ->whereIn('block_id', $blocks)
-            ->where('assign', 1);
+            ->where(fn ($q) => $forGender($q))
+            ->where('assign', 1)
+            ->whereRaw('total_occupants > (SELECT COUNT(id) FROM assigned_room_episodes WHERE room_id = accommodation_rooms.id AND event_id = ? AND active_flag = 1 AND deleted_at IS NULL)', [$event->id]);
 
-        // Route to a Special-type room only if one genuinely exists matching
-        // this accommodation description - a literal "Regular" substring
-        // check here used to require every plain accommodation option to be
-        // named with that exact word, so any event whose accommodation fees
-        // are phrased differently (e.g. "Accommodation", "2 in a room with
-        // AC") got routed to Special rooms that don't exist, guaranteeing
-        // zero matches for every registrant.
-        $specialAccId = Dropdown::where('full_name', $acc_type)->value('id');
-        $hasMatchingSpecialRoom = $specialAccId
-            && (clone $unfull)->where('type', 'Special')->where('special_acc', $specialAccId)->exists();
+        // Which room type did they pay for? Special rooms are matched to an
+        // accommodation option by name (lookup category 9).
+        $option = EventFees::find($record->accommodation_type)?->description ?? '';
+        $specialAccId = $option !== '' ? Dropdown::where(['lookup_code_id' => 9, 'full_name' => $option])->value('id') : null;
+        $hasSpecialRooms = $specialAccId && AccommodationRoom::whereIn('residence_id', $venueResidences)
+            ->where(['type' => 'Special', 'special_acc' => $specialAccId])->exists();
 
-        if ($hasMatchingSpecialRoom) {
-            $unfull = $unfull->where('type', 'Special')->where('special_acc', $specialAccId);
-        } else {
-            $unfull = $unfull->where('type', 'Regular');
-        }
+        $candidates = $hasSpecialRooms
+            ? $free->where(['type' => 'Special', 'special_acc' => $specialAccId])
+            : $free->where('type', 'Regular');
+        $candidates = $candidates->orderBy('id')->get();
 
-        $unfull = $unfull->orderBy('id', 'ASC')
-            ->get();
-
-        // Checks if the return value (unfull rooms) is not empty otherwise execute
-        if (count($unfull) != 0) {
-
-            foreach ($unfull as $candidate) {
-                // Re-check capacity and assign inside a locked transaction so
-                // two registrants confirmed at nearly the same time can't
-                // both pass the capacity check for the same room before
-                // either write lands (the $unfull query above already
-                // filtered to rooms with space, but that snapshot can be
-                // stale by the time we get here).
-                $outcome = DB::transaction(function () use ($candidate, $event, $data, $registrant) {
-                    $room = AccommodationRoom::where('id', $candidate->id)->lockForUpdate()->first();
-                    if (! $room) {
-                        return 'unavailable';
-                    }
-
-                    if (get_total_room_occupants($room->id, $event['id']) >= $room->total_occupants) {
-                        return 'unavailable';
-                    }
-
-                    // Judge "already placed" from a real active assignment, not
-                    // registrants.room_no, which can be left behind after a
-                    // roommate was removed.
-                    $alreadyPlaced = AssignedRoomEpisode::where([
-                        'event_id' => $event['id'],
-                        'registrant_id' => $data['confirmed_registrant']->id,
-                        'active_flag' => 1,
-                    ])->exists();
-                    if ($alreadyPlaced) {
-                        return 'already_assigned';
-                    }
-
-                    $reg_confirm = $data['confirmed_registrant']->update(['room_no' => $room->id]);
-                    if (! $reg_confirm) {
-                        return 'unavailable';
-                    }
-
-                    // updateOrCreate, not firstOrCreate: the capacity check
-                    // above only counts active episodes, so an existing row
-                    // matching this room+event+registrant here must be a
-                    // stale inactive one and needs reactivating rather than
-                    // being left untouched.
-                    //
-                    // registrant_id must be the Registrant primary key
-                    // (matches AssignRoomEpisodeService's addRoomMate/
-                    // transferRoomMate convention, and every read of this
-                    // column that resolves it to a person) - $registrant['id']
-                    // here is the RegistrantStage id, which is what
-                    // event_registrant_name()/event_registrant_age() and the
-                    // notification jobs below correctly expect, but is the
-                    // wrong id space for this column.
-                    AssignedRoomEpisode::updateOrCreate([
-                        'room_id' => $room->id,
-                        'event_id' => $event['id'],
-                        'registrant_id' => $data['confirmed_registrant']->id,
-                    ], [
-                        'checkin_date' => now()->toDateString(),
-                        'active_flag' => 1,
-                        'created_by' => $registrant['id'],
-                        'updated_by' => $registrant['id'],
-                    ]);
-
-                    return 'assigned';
-                });
-
-                if ($outcome === 'already_assigned') {
-                    break;
+        foreach ($candidates as $candidate) {
+            // Re-check under a lock so two people placed at the same moment
+            // can't both take the last bed.
+            $outcome = DB::transaction(function () use ($candidate, $event, $record, $stage) {
+                $room = AccommodationRoom::where('id', $candidate->id)->lockForUpdate()->first();
+                if (! $room || get_total_room_occupants($room->id, $event->id) >= $room->total_occupants) {
+                    return 'unavailable';
+                }
+                if ($this->isPlaced($stage->id, $event->id)) {
+                    return self::ALREADY_PLACED;
                 }
 
-                if ($outcome === 'assigned') {
-                    $reg_name = event_registrant_name($registrant['id']);
-                    $roomName = get_room_number($candidate->id);
-                    $msg = "$reg_name , you have been assigned to room $roomName"
-                        ."\nLog in to view and print your registration slip: ".route('registrant_login');
+                // updateOrCreate: a matching inactive row from an earlier
+                // placement is reactivated rather than duplicated.
+                // registrant_id is the Registrant primary key.
+                AssignedRoomEpisode::updateOrCreate([
+                    'room_id' => $room->id,
+                    'event_id' => $event->id,
+                    'registrant_id' => $record->id,
+                ], [
+                    'checkin_date' => now()->toDateString(),
+                    'active_flag' => 1,
+                    'created_by' => $stage->id,
+                    'updated_by' => $stage->id,
+                ]);
+                $record->update(['room_no' => $room->id]);
 
-                    WhatsappNotificationJob::dispatch($registrant['whatsapp_number'], $msg, $registrant['id']);
+                return self::PLACED;
+            });
 
-                    if ($registrant['residence_country_id'] == 64) {
-                        SmsNotificationJob::dispatch($registrant['phone_number'], $msg, $registrant['id']);
-                    }
+            if ($outcome === self::ALREADY_PLACED) {
+                return $outcome;
+            }
 
-                    break;
-                }
+            if ($outcome === self::PLACED) {
+                $this->notify($stage, $candidate->id);
+
+                return self::PLACED;
             }
         }
 
-        return true;
+        return $hasSpecialRooms ? self::ROOM_TYPE_FULL : self::NO_ROOM;
+    }
+
+    /** Active room on any of the person's registration records for the event. */
+    private function isPlaced(int $stageId, int $eventId): bool
+    {
+        return AssignedRoomEpisode::where(['event_id' => $eventId, 'active_flag' => 1])
+            ->whereIn('registrant_id', Registrant::where(['stage_id' => $stageId, 'event_id' => $eventId])->select('id'))
+            ->exists();
+    }
+
+    private function notify(RegistrantStage $stage, int $roomId): void
+    {
+        $msg = event_registrant_name($stage->id).' , you have been assigned to room '.get_room_number($roomId)
+            ."\nLog in to view and print your registration slip: ".route('registrant_login');
+
+        WhatsappNotificationJob::dispatch($stage->whatsapp_number, $msg, $stage->id);
+
+        if ((int) $stage->residence_country_id === 64) {
+            SmsNotificationJob::dispatch($stage->phone_number, $msg, $stage->id);
+        }
     }
 }

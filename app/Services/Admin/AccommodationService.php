@@ -10,6 +10,7 @@ use App\Models\Admin\AccommodationRoom;
 use App\Models\Admin\AssignedRoomEpisode;
 use App\Models\Admin\Dropdown;
 use App\Models\Admin\Event;
+use App\Models\Admin\EventFees;
 use App\Models\Admin\EventVenue;
 use App\Models\Admin\OnlinePayment;
 use App\Models\BatchLog;
@@ -400,15 +401,19 @@ class AccommodationService
         $members = $this->batchMembers($stages, $eventId);
 
         $placed = 0;
-        $notPlaced = collect(); // gender => count
+        $notPlaced = collect();   // gender => count (no usable bed)
+        $waitingForType = collect(); // accommodation option => count (its rooms are full)
         foreach ($members->where('status', 'eligible') as $member) {
-            (new RoomAllocationPipe)->autoRoomAllocation([
+            $outcome = (new RoomAllocationPipe)->autoRoomAllocation([
                 'registrant' => $member->stage,
                 'confirmed_registrant' => $member->record,
             ]);
 
-            if (AssignedRoomEpisode::where(['event_id' => $eventId, 'registrant_id' => $member->record->id, 'active_flag' => 1])->exists()) {
-                $placed++;
+            if ($outcome === RoomAllocationPipe::PLACED || $outcome === RoomAllocationPipe::ALREADY_PLACED) {
+                $placed += $outcome === RoomAllocationPipe::PLACED ? 1 : 0;
+            } elseif ($outcome === RoomAllocationPipe::ROOM_TYPE_FULL) {
+                $option = EventFees::find($member->record->accommodation_type)?->description ?? 'their room type';
+                $waitingForType[$option] = ($waitingForType[$option] ?? 0) + 1;
             } else {
                 $notPlaced[$member->gender] = ($notPlaced[$member->gender] ?? 0) + 1;
             }
@@ -424,6 +429,9 @@ class AccommodationService
             $lines[] = "{$count} {$who} not placed: no free bed that automatic allocation can use for ".($gender === 'M' ? 'men' : 'women')
                 .'. Check the residence/block/room gender and blocks set to "Blocked", or place them by hand.';
         }
+        foreach ($waitingForType as $option => $count) {
+            $lines[] = "{$count} waiting for a \"{$option}\" room: those rooms are full. Free one up or place them by hand.";
+        }
         foreach (['under_6' => 'under 6, staying with a parent (place by hand if needed)', 'no_age' => 'with no age on record (check date of birth and fees), not placed automatically', 'awaiting_payment' => 'awaiting payment or finance clearance', 'unconfirmed' => 'not yet confirmed'] as $status => $text) {
             if ($counts[$status] ?? 0) {
                 $lines[] = "{$counts[$status]} {$text}.";
@@ -433,7 +441,7 @@ class AccommodationService
             $lines[] = 'Everyone in this batch who needs a room already has one.';
         }
 
-        return back()->with($notPlaced->isNotEmpty() ? 'error' : 'success', implode(' ', $lines));
+        return back()->with($notPlaced->isNotEmpty() || $waitingForType->isNotEmpty() ? 'error' : 'success', implode(' ', $lines));
     }
 
     /**
@@ -451,17 +459,20 @@ class AccommodationService
         $records = Registrant::whereIn('id', Registrant::primaryIdsFor($eventId))
             ->whereIn('stage_id', $stageIds)
             ->get()->keyBy('stage_id');
-        $roomByRegistrant = AssignedRoomEpisode::where(['event_id' => $eventId, 'active_flag' => 1])
-            ->whereIn('registrant_id', $records->pluck('id'))
-            ->pluck('room_id', 'registrant_id');
+        // Placed = an active room on ANY of the person's records (some people
+        // have duplicate records), keyed by person.
+        $roomByStage = AssignedRoomEpisode::where(['assigned_room_episodes.event_id' => $eventId, 'active_flag' => 1])
+            ->join('registrants', 'registrants.id', '=', 'assigned_room_episodes.registrant_id')
+            ->whereIn('registrants.stage_id', $stageIds)
+            ->pluck('assigned_room_episodes.room_id', 'registrants.stage_id');
         $paid = OnlinePayment::whereIn('reg_id', $stageIds)
             ->selectRaw('reg_id, SUM(amount_paid) as paid, MAX(approved) as approved')
             ->groupBy('reg_id')->get()->keyBy('reg_id');
         $ages = DB::table('vw_registration')->whereIn('stage_id', $stageIds)->pluck('age', 'stage_id');
 
-        return $stages->map(function ($stage) use ($records, $roomByRegistrant, $paid, $ages) {
+        return $stages->map(function ($stage) use ($records, $roomByStage, $paid, $ages) {
             $record = $records->get($stage->id);
-            $roomId = $record ? ($roomByRegistrant[$record->id] ?? null) : null;
+            $roomId = $record ? ($roomByStage[$stage->id] ?? null) : null;
             $amountPaid = (float) ($paid[$stage->id]->paid ?? 0);
             $approved = (int) ($paid[$stage->id]->approved ?? 1);
             $age = $ages[$stage->id] ?? null;

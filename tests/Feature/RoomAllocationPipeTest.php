@@ -96,7 +96,7 @@ class RoomAllocationPipeTest extends TestCase
             'confirmed_registrant' => $registrant,
         ]);
 
-        $this->assertTrue($result);
+        $this->assertSame(RoomAllocationPipe::PLACED, $result);
         $this->assertDatabaseHas('assigned_room_episodes', [
             'room_id' => $room->id,
             'event_id' => $event->id,
@@ -131,7 +131,7 @@ class RoomAllocationPipeTest extends TestCase
 
         // No crash. No room assigned: with no resolvable Dropdown match it
         // falls back to Regular, and the only room here is Special.
-        $this->assertTrue($result);
+        $this->assertSame(RoomAllocationPipe::NO_ROOM, $result);
         $this->assertDatabaseCount('assigned_room_episodes', 0);
         $this->assertNull($registrant->fresh()->room_no);
     }
@@ -165,7 +165,7 @@ class RoomAllocationPipeTest extends TestCase
             'confirmed_registrant' => $registrant,
         ]);
 
-        $this->assertTrue($result);
+        $this->assertSame(RoomAllocationPipe::PLACED, $result);
         $this->assertSame($room->id, $registrant->fresh()->room_no);
     }
 
@@ -178,8 +178,9 @@ class RoomAllocationPipeTest extends TestCase
             'event_id' => $event->id, 'fee_type' => 'accommodation', 'description' => 'VIP Suite',
             'fee_amount' => 200, 'active_flag' => 1, 'created_by' => 1, 'updated_by' => 1,
         ]);
+        // Special room options live in lookup category 9 (what the room page offers).
         $dropdown = Dropdown::create([
-            'lookup_code_id' => 1, 'full_name' => 'VIP Suite', 'active_flag' => 1,
+            'lookup_code_id' => 9, 'full_name' => 'VIP Suite', 'active_flag' => 1,
             'created_by' => 1, 'updated_by' => 1,
         ]);
         $room = $this->createRoom($event, ['type' => 'Special', 'special_acc' => $dropdown->id]);
@@ -190,7 +191,7 @@ class RoomAllocationPipeTest extends TestCase
             'confirmed_registrant' => $registrant,
         ]);
 
-        $this->assertTrue($result);
+        $this->assertSame(RoomAllocationPipe::PLACED, $result);
         $this->assertDatabaseHas('assigned_room_episodes', [
             'room_id' => $room->id,
             'event_id' => $event->id,
@@ -220,7 +221,7 @@ class RoomAllocationPipeTest extends TestCase
             'registrant' => $first->stage->toArray(),
             'confirmed_registrant' => $first,
         ]);
-        $this->assertTrue($result1);
+        $this->assertSame(RoomAllocationPipe::PLACED, $result1);
         $this->assertSame($room->id, $first->fresh()->room_no);
 
         // Second registrant: same event, same room the only candidate, but
@@ -249,12 +250,12 @@ class RoomAllocationPipeTest extends TestCase
             'confirmed_registrant' => $second,
         ]);
 
-        $this->assertTrue($result2);
+        $this->assertSame(RoomAllocationPipe::NO_ROOM, $result2);
         $this->assertNull($second->fresh()->room_no);
         $this->assertDatabaseCount('assigned_room_episodes', 1);
     }
 
-    public function test_returns_false_gracefully_when_the_event_no_longer_exists(): void
+    public function test_returns_not_found_when_the_event_no_longer_exists(): void
     {
         Bus::fake();
 
@@ -264,15 +265,14 @@ class RoomAllocationPipeTest extends TestCase
             'fee_amount' => 50, 'active_flag' => 1, 'created_by' => 1, 'updated_by' => 1,
         ]);
         $registrant = $this->createRegistrant($event, $accommodationFee);
-        $registrantData = $registrant->stage->toArray();
-        $registrantData['event_id'] = 999999;
+        $event->delete();
 
         $result = (new RoomAllocationPipe)->autoRoomAllocation([
-            'registrant' => $registrantData,
+            'registrant' => $registrant->stage->toArray(),
             'confirmed_registrant' => $registrant,
         ]);
 
-        $this->assertFalse($result);
+        $this->assertSame(RoomAllocationPipe::NOT_FOUND, $result);
         $this->assertDatabaseCount('assigned_room_episodes', 0);
     }
 }

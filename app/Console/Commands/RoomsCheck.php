@@ -6,7 +6,9 @@ use App\Models\Admin\Accommodation;
 use App\Models\Admin\AccommodationBlock;
 use App\Models\Admin\AccommodationRoom;
 use App\Models\Admin\AssignedRoomEpisode;
+use App\Models\Admin\Dropdown;
 use App\Models\Admin\Event;
+use App\Models\Admin\EventFees;
 use App\Models\Registrant;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -88,6 +90,33 @@ class RoomsCheck extends Command
                 ->whereRaw('total_occupants < (SELECT COUNT(*) FROM assigned_room_episodes a WHERE a.room_id = accommodation_rooms.id AND a.event_id = ? AND a.active_flag = 1 AND a.deleted_at IS NULL)', [$eventId])
                 ->get(['id']);
             $this->line("  Over-full rooms: {$overFull->count()}".($overFull->isNotEmpty() ? ' ('.$overFull->map(fn ($r) => get_room_number($r->id))->implode('; ').')' : ''));
+
+            // People holding beds through more than one registration record
+            // (duplicate records) - report only; remove the extra on the room page.
+            $doubleBeds = DB::table('assigned_room_episodes as a')
+                ->join('registrants as r', 'r.id', '=', 'a.registrant_id')
+                ->where(['a.event_id' => $eventId, 'a.active_flag' => 1])->whereNull('a.deleted_at')
+                ->selectRaw('r.stage_id, COUNT(*) as beds, GROUP_CONCAT(r.registration_no) as numbers')
+                ->groupBy('r.stage_id')->havingRaw('COUNT(*) > 1')->get();
+            $this->line("  People holding more than one bed: {$doubleBeds->count()}"
+                .($doubleBeds->isNotEmpty() ? ' ('.$doubleBeds->map(fn ($d) => event_registrant_name($d->stage_id)." – {$d->numbers}")->implode('; ').')' : ''));
+
+            // Accommodation options sold with no rooms set up for them. With a
+            // single option that's normal (everyone uses Regular rooms); with
+            // several, buyers of an option without Special rooms are put in
+            // Regular rooms - e.g. a "1 in a room" buyer sharing a 4-bed room.
+            $options = EventFees::where(['event_id' => $eventId, 'fee_type' => 'accommodation'])->pluck('description');
+            if ($options->count() > 1) {
+                $venueResidences = Accommodation::where('venue_id', Event::withTrashed()->find($eventId)?->venue_id)->pluck('id');
+                $unset = $options->filter(function ($option) use ($venueResidences) {
+                    $id = Dropdown::where(['lookup_code_id' => 9, 'full_name' => $option])->value('id');
+
+                    return ! $id || ! AccommodationRoom::whereIn('residence_id', $venueResidences)->where(['type' => 'Special', 'special_acc' => $id])->exists();
+                });
+                foreach ($unset as $option) {
+                    $this->line("  \"{$option}\" has no Special rooms set up: buyers are placed in ordinary rooms. Set matching rooms to Special / \"{$option}\" on their room pages.");
+                }
+            }
 
             // 4. Free beds that automatic allocation can't use because the
             // block isn't Active (report only).
