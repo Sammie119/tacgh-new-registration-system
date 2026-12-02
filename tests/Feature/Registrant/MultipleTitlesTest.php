@@ -118,7 +118,7 @@ class MultipleTitlesTest extends TestCase
             'languages_spoken' => 'English', 'need_accommodation' => 1,
             'emergency_contacts_name' => 'Kofi', 'event_id' => 1, 'disability' => 0, 'token' => '123456',
         ]);
-        Registrant::create(['registration_no' => 'TC-1', 'stage_id' => $stage->id, 'event_id' => 1]);
+        Registrant::create(['registration_no' => 'TC-1', 'stage_id' => $stage->id, 'event_id' => 1, 'total_fee' => 200]);
         OnlinePayment::create([
             'reg_id' => $stage->id, 'event_id' => 1, 'payment_mode' => 'Paystack', 'transaction_no' => 'TXN-1',
             'amount_to_pay' => 200, 'amount_paid' => 100, 'approved' => 0, 'payment_status' => 1,

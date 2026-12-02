@@ -37,7 +37,7 @@ class FinanceOutstandingBalancesTest extends TestCase
             'attendance_type' => 'In-Person', 'event_id' => 1, 'disability' => 0, 'token' => "DEBTTOK{$i}",
         ]);
 
-        Registrant::create(['registration_no' => "DEBT-{$i}", 'stage_id' => $stage->id, 'event_id' => 1]);
+        Registrant::create(['registration_no' => "DEBT-{$i}", 'stage_id' => $stage->id, 'event_id' => 1, 'total_fee' => $toPay]);
 
         OnlinePayment::create([
             'reg_id' => $stage->id, 'event_id' => 1, 'payment_mode' => 'Paystack',
@@ -116,23 +116,54 @@ class FinanceOutstandingBalancesTest extends TestCase
         $response->assertDontSee('FULLYPAID');
     }
 
-    public function test_balance_reflects_the_sum_across_multiple_payment_rows(): void
+    public function test_installments_do_not_inflate_the_amount_to_pay(): void
     {
+        // Regression: every payment row stores the full fee in amount_to_pay,
+        // and summing it counted the fee once per installment - a registrant
+        // who paid 1,100 in two parts showed 2,200 to pay and 1,100 owing.
         $user = $this->financeUser();
-        $stage = $this->createDebtor(1, 'MultiRow', 100, 100);
-
-        // A second payment row for the same registrant pushes the total
-        // owed above what's been paid; the balance must reflect the sum,
-        // not just the first row (which alone looks fully paid).
+        $paidInParts = $this->createDebtor(1, 'PaidInParts', 100, 60);
         OnlinePayment::create([
-            'reg_id' => $stage->id, 'event_id' => 1, 'amount_to_pay' => 100,
-            'amount_paid' => 0, 'approved' => 0, 'payment_status' => 1,
+            'reg_id' => $paidInParts->id, 'event_id' => 1, 'payment_mode' => 'Cash',
+            'amount_to_pay' => 100, 'amount_paid' => 40, 'approved' => 0, 'payment_status' => 1,
+        ]);
+        $stillOwing = $this->createDebtor(2, 'StillOwing', 100, 30);
+        OnlinePayment::create([
+            'reg_id' => $stillOwing->id, 'event_id' => 1, 'payment_mode' => 'Cash',
+            'amount_to_pay' => 100, 'amount_paid' => 20, 'approved' => 0, 'payment_status' => 1,
         ]);
 
         $response = $this->actingAs($user)->get(route('outstanding_balances'));
 
         $response->assertOk();
-        $response->assertSee('MULTIROW');
-        $response->assertSee('100.00');
+        $response->assertDontSee('PAIDINPARTS');
+        // 100 to pay (not 200), 50 paid, 50 due.
+        $response->assertSeeInOrder(['STILLOWING', '100.00', '50.00', '50.00']);
+        $response->assertDontSee('200.00');
+    }
+
+    public function test_registrants_who_have_not_paid_anything_are_listed_with_the_full_fee(): void
+    {
+        $user = $this->financeUser();
+        $stage = $this->createDebtor(1, 'NeverPaid', 150, 0);
+        OnlinePayment::where('reg_id', $stage->id)->delete();
+
+        $response = $this->actingAs($user)->get(route('outstanding_balances'));
+
+        $response->assertOk();
+        $response->assertSeeInOrder(['NEVERPAID', '150.00', '0.00', 'Not Paid', '150.00']);
+    }
+
+    public function test_page_shows_the_total_outstanding(): void
+    {
+        $user = $this->financeUser();
+        $this->createDebtor(1, 'Kwame', 200, 50);   // owes 150
+        $this->createDebtor(2, 'Abena', 100, 100);  // paid up
+        $this->createDebtor(3, 'Kofi', 80, 0);      // owes 80
+
+        $response = $this->actingAs($user)->get(route('outstanding_balances'));
+
+        $response->assertSee('Total outstanding: <span class="text-danger">GHS 230.00</span>', false);
+        $response->assertSee('Showing 1–2 of <strong>2</strong>', false);
     }
 }

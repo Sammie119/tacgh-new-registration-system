@@ -155,37 +155,28 @@ class FinanceService
 
     public function outstandingBalances($id, ?string $search = null)
     {
-        // Real GROUP BY + HAVING here (valid everywhere, unlike HAVING on a
-        // non-aggregate query, which sqlite rejects when Eloquent wraps a
-        // paginated query in a count(*) subquery).
-        $balanceTotals = OnlinePayment::where('event_id', $id)
-            ->actualPayments()
-            ->selectRaw('reg_id, SUM(amount_to_pay) as total_to_pay, SUM(amount_paid) as total_paid')
-            ->groupBy('reg_id')
-            ->havingRaw('SUM(amount_to_pay) > SUM(amount_paid)')
-            ->get()
-            ->keyBy('reg_id');
+        // Everyone who still owes money: the fee comes from the registrant
+        // record (the same figure the Finances page uses) and is compared
+        // with the sum of their real payments. Summing amount_to_pay over
+        // payment rows counted the fee once per installment, so anyone who
+        // paid in parts looked like they owed several times their fee.
+        $owing = fn () => $this->financeRows($id, $search)
+            ->whereRaw('COALESCE(pay.paid_total, 0) < registrants.total_fee');
 
-        $query = RegistrantStage::whereIn('id', $balanceTotals->keys())->orderByDesc('id');
+        $data['balances'] = $owing()
+            ->select('registrants_stage.*', 'registrants.registration_no', 'registrants.total_fee')
+            ->selectRaw('COALESCE(pay.paid_total, 0) as paid_total')
+            ->orderByDesc('registrants_stage.id')
+            ->paginate(50)
+            ->withQueryString();
 
-        if (! empty($search)) {
-            $query->where(function ($q) use ($search) {
-                $q->where('first_name', 'like', "%{$search}%")
-                    ->orWhere('surname', 'like', "%{$search}%")
-                    ->orWhere('other_names', 'like', "%{$search}%")
-                    ->orWhereHas('stage', fn ($rq) => $rq->where('registration_no', 'like', "%{$search}%"));
-            });
-        }
-
-        $data['balances'] = $query->paginate(50)->withQueryString();
-        $data['balance_totals'] = $balanceTotals;
+        $data['outstanding_total'] = (float) $owing()->toBase()
+            ->selectRaw('SUM(registrants.total_fee - COALESCE(pay.paid_total, 0)) as owed')
+            ->value('owed');
         $data['search'] = $search;
 
         $titleIds = $data['balances']->pluck('title')->flatMap(fn ($t) => title_ids($t))->unique();
         $data['dropdown_names'] = Dropdown::whereIn('id', $titleIds)->pluck('full_name', 'id');
-
-        $stageIds = $data['balances']->pluck('id');
-        $data['registration_numbers'] = Registrant::whereIn('stage_id', $stageIds)->pluck('registration_no', 'stage_id');
 
         return view('admin.finance.outstanding_balances', $data);
     }

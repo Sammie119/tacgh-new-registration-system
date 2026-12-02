@@ -38,7 +38,12 @@
                             </form>
 
                             <!-- Table with stripped rows -->
-                            <x-result-count :paginator="$balances" label="registrants with a balance" />
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                                <x-result-count :paginator="$balances" label="registrants with a balance" class="small text-muted" />
+                                <div class="fw-semibold">
+                                    Total outstanding: <span class="text-danger">GHS {{ number_format($outstanding_total, 2) }}</span>
+                                </div>
+                            </div>
                             <table class="table">
                                 <thead>
                                 <tr>
@@ -55,17 +60,22 @@
                                 @forelse($balances as $key => $registrant)
                                     @php
                                         $registrant_name = strtoupper(trim(title_names($registrant->title, $dropdown_names).' '.$registrant->first_name.' '.$registrant->other_names.' '.$registrant->surname));
-                                        $totalToPay = $balance_totals[$registrant->id]->total_to_pay ?? 0;
-                                        $totalPaid = $balance_totals[$registrant->id]->total_paid ?? 0;
-                                        $balanceDue = $totalToPay - $totalPaid;
+                                        $totalToPay = (float) $registrant->total_fee;
+                                        $totalPaid = (float) $registrant->paid_total;
+                                        $balanceDue = max($totalToPay - $totalPaid, 0);
                                     @endphp
                                     <tr>
                                         <td style="width: 40px">{{ $balances->firstItem() + $key }}</td>
                                         <td>{{ $registrant_name }}</td>
-                                        <td>{{ $registration_numbers[$registrant->id] ?? 'NULL' }}</td>
+                                        <td>{{ $registrant->registration_no }}</td>
                                         <td>{{ $registrant->phone_number }}</td>
                                         <td>{{ number_format($totalToPay, 2) }}</td>
-                                        <td>{{ number_format($totalPaid, 2) }}</td>
+                                        <td>
+                                            {{ number_format($totalPaid, 2) }}
+                                            @if($totalPaid <= 0)
+                                                <span class="badge bg-warning text-dark ms-1">Not Paid</span>
+                                            @endif
+                                        </td>
                                         <td>{{ number_format($balanceDue, 2) }}</td>
                                     </tr>
                                 @empty
