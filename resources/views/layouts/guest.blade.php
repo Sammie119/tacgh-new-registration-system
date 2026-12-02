@@ -22,7 +22,7 @@
     <link href="{{  asset("assets/vendor/bootstrap-icons/bootstrap-icons.css") }}" rel="stylesheet">
 
     <!-- Template Main CSS File -->
-    <link href="{{  asset("assets/css/style.css") }}" rel="stylesheet">
+    <link href="{{  versioned_asset("assets/css/style.css") }}" rel="stylesheet">
 
 </head>
 
@@ -41,7 +41,7 @@
 <script src="{{  asset("assets/vendor/bootstrap/js/bootstrap.bundle.js") }}"></script>
 
 <!-- Template Main JS File -->
-<script src="{{  asset("assets/js/main.js") }}"></script>
+<script src="{{  versioned_asset("assets/js/main.js") }}"></script>
 
 </body>
 

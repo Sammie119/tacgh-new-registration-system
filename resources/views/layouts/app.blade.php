@@ -26,7 +26,7 @@
     <link href="{{ asset("assets/vendor/simple-datatables/style.css") }}" rel="stylesheet">
 
     <!-- Template Main CSS File -->
-    <link href="{{ asset("assets/css/style.css") }}" rel="stylesheet">
+    <link href="{{ versioned_asset("assets/css/style.css") }}" rel="stylesheet">
 
     <!-- =======================================================
     * Template Name: NiceAdmin - v2.1.0
@@ -69,7 +69,7 @@
     <script src="{{ asset("assets/vendor/echarts/echarts.min.js") }}"></script>
 
     <!-- Template Main JS File -->
-    <script src="{{ asset("assets/js/main.js") }}"></script>
+    <script src="{{ versioned_asset("assets/js/main.js") }}"></script>
 
     <!-- Bootstrap Notify -->
     <script src="{{ asset('assets/vendor/bootstrap-notify/bootstrap-notify.min.js') }}"></script>

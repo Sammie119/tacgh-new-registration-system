@@ -303,3 +303,16 @@ if (! function_exists('room_names')) {
             ->pluck('room_name', 'accommodation_rooms.id');
     }
 }
+
+if (! function_exists('versioned_asset')) {
+    /**
+     * asset() plus ?v=<file modified time>, so browsers fetch a changed file
+     * straight after a deploy instead of reusing an old cached copy.
+     */
+    function versioned_asset(string $path): string
+    {
+        $file = public_path($path);
+
+        return asset($path).(is_file($file) ? '?v='.filemtime($file) : '');
+    }
+}

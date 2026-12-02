@@ -23,7 +23,13 @@
             if (!button) return
 
             // Ajax Request - spinner while loading, message if it fails
-            window.loadModalBody(exampleModalToggle, button.getAttribute('data-bs-url2'))
+            const url = button.getAttribute('data-bs-url2')
+            if (typeof window.loadModalBody === 'function') {
+                window.loadModalBody(exampleModalToggle, url)
+            } else {
+                // An old cached main.js without the loader: load the form the simple way.
+                $.get(url, result => $(exampleModalToggle).find('.modal-body').html(result))
+            }
 
             // Set Modal title
             const recipient = button.getAttribute('data-bs-title2')

@@ -243,7 +243,13 @@
                 if (!button) return
 
                 // Ajax Request - spinner while loading, message if it fails
-                window.loadModalBody(exampleModal, button.getAttribute('data-bs-url'))
+                const url = button.getAttribute('data-bs-url')
+                if (typeof window.loadModalBody === 'function') {
+                    window.loadModalBody(exampleModal, url)
+                } else {
+                    // An old cached main.js without the loader: load the form the simple way.
+                    $.get(url, result => $(exampleModal).find('.modal-body').html(result))
+                }
             })
         }
 
