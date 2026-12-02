@@ -43,6 +43,21 @@ class AccommodationRoomController extends Controller
      */
     public function update(Request $request, $id)
     {
+        $request->validate([
+            'name' => 'nullable|string|max:255',
+            'prefix' => 'nullable|string|max:20',
+            'suffix' => 'nullable|string|max:20',
+            'gender' => 'required|in:M,F,A',
+            'assign' => 'required|in:0,1',
+            'type' => 'required|in:Regular,Reserved,Special',
+            'total_occupants' => 'required|integer|min:1|max:100',
+            'special_acc' => 'nullable|integer',
+        ], [
+            'total_occupants.required' => 'Enter the number of beds.',
+            'total_occupants.integer' => 'Beds must be a whole number.',
+            'total_occupants.min' => 'A room needs at least 1 bed.',
+        ]);
+
         $request['id'] = $id;
 
         return $this->accommodationService->accommodationRoomUpdate($request->all());

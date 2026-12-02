@@ -8,6 +8,7 @@ use App\Models\Admin\Accommodation;
 use App\Models\Admin\AccommodationBlock;
 use App\Models\Admin\AccommodationRoom;
 use App\Models\Admin\AssignedRoomEpisode;
+use App\Models\Admin\Dropdown;
 use App\Models\Admin\Event;
 use App\Models\Admin\EventVenue;
 use App\Models\Admin\OnlinePayment;
@@ -21,8 +22,9 @@ class AccommodationService
 {
     public function accommodations($id)
     {
-        $data['accommodations'] = Accommodation::where('venue_id', $id)->orderByDesc('id')->get();
         $data['venue'] = EventVenue::find($id);
+        abort_if(! $data['venue'], 404, 'Venue not found.');
+        $data['accommodations'] = Accommodation::where('venue_id', $id)->orderByDesc('id')->get();
 
         return view('admin.accommodation.resident.index', $data);
     }
@@ -167,7 +169,6 @@ class AccommodationService
         $block = AccommodationBlock::find($data['block_id']);
         $residence = Accommodation::find($data['residence_id']);
 
-        $total_rooms = $block->total_rooms;
         foreach ($data['rooms'] as $value) {
             for ($i = $value['room_no_from']; $i <= $value['room_no_to']; $i++) {
                 AccommodationRoom::create([
@@ -184,13 +185,13 @@ class AccommodationService
                     'created_by' => get_logged_in_user_id(),
                     'updated_by' => get_logged_in_user_id(),
                 ]);
-
-                $total_rooms++;
             }
         }
 
-        $block->update(['total_rooms' => $total_rooms]);
-        $residence->update(['total_rooms' => ($residence->total_rooms + $total_rooms)]);
+        // Count, don't add: adding the block's running total to the
+        // residence counted the block's existing rooms again every time.
+        $block->update(['total_rooms' => AccommodationRoom::where('block_id', $block->id)->count()]);
+        $residence->update(['total_rooms' => AccommodationRoom::where('residence_id', $residence->id)->count()]);
 
         return back()->with('success', 'Blocks Created Successfully!!!');
     }
@@ -200,9 +201,32 @@ class AccommodationService
         $data['room'] = AccommodationRoom::find($id);
         abort_if(! $data['room'], 404, 'Room not found.');
 
+        $eventId = get_logged_in_user_event_id();
         $data['venue_id'] = Accommodation::find($data['room']->residence_id)?->venue_id;
-        $data['roommates'] = AssignedRoomEpisode::where(['room_id' => $data['room']->id, 'event_id' => get_logged_in_user_event_id()])->get();
-        $data['participants'] = Registrant::whereIn('id', Registrant::primaryIdsFor(get_logged_in_user_event_id()))->get();
+
+        // Everything below is loaded in a fixed number of queries - the page
+        // used to look up each participant's name one by one (thousands of
+        // queries for a large event).
+        $data['roommates'] = AssignedRoomEpisode::where(['room_id' => $data['room']->id, 'event_id' => $eventId, 'active_flag' => 1])
+            ->with('registrant.stage')
+            ->orderBy('id')
+            ->get();
+
+        $records = Registrant::whereIn('id', Registrant::primaryIdsFor($eventId))
+            ->whereHas('stage')
+            ->with('stage:id,title,first_name,other_names,surname')
+            ->get(['id', 'stage_id', 'registration_no']);
+        $titles = Dropdown::whereIn('id', $records->pluck('stage.title')->flatMap(fn ($t) => title_ids($t))->unique())->pluck('full_name', 'id');
+        $placed = AssignedRoomEpisode::where(['event_id' => $eventId, 'active_flag' => 1])->pluck('room_id', 'registrant_id');
+
+        $option = fn ($record) => [
+            'registration_no' => $record->registration_no,
+            'name' => strtoupper(trim(preg_replace('/\s+/', ' ', title_names($record->stage->title, $titles).' '.$record->stage->first_name.' '.$record->stage->other_names.' '.$record->stage->surname))),
+        ];
+        // Add: people without a room. Transfer: people in some other room.
+        $data['add_options'] = $records->filter(fn ($r) => ! $placed->has($r->id))->map($option)->values();
+        $data['transfer_options'] = $records->filter(fn ($r) => $placed->has($r->id) && (int) $placed[$r->id] !== (int) $data['room']->id)->map($option)->values();
+        $data['title_names'] = $titles;
 
         return view('admin.accommodation.room.room', $data);
     }
@@ -214,6 +238,11 @@ class AccommodationService
             return back()->with('error', 'Room was not found!!!');
         }
 
+        $occupants = get_total_room_occupants($room->id, get_logged_in_user_event_id());
+        if ((int) $data['total_occupants'] < $occupants) {
+            return back()->withInput()->with('error', "This room has {$occupants} people in it. Move some out before setting Beds below {$occupants}.");
+        }
+
         $room->update([
             'name' => $data['name'],
             'prefix' => $data['prefix'],
@@ -222,7 +251,7 @@ class AccommodationService
             'assign' => $data['assign'],
             'type' => $data['type'],
             'total_occupants' => $data['total_occupants'],
-            'special_acc' => $data['special_acc'] ?? 0,
+            'special_acc' => ($data['type'] ?? null) === 'Special' ? ($data['special_acc'] ?? 0) : 0,
             'updated_by' => get_logged_in_user_id(),
         ]);
 

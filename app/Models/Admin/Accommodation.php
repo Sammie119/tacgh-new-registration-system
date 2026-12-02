@@ -11,4 +11,9 @@ class Accommodation extends Model
     use HasFactory, SoftDeletes;
 
     protected $guarded = [];
+
+    public function rooms()
+    {
+        return $this->hasMany(AccommodationRoom::class, 'residence_id');
+    }
 }

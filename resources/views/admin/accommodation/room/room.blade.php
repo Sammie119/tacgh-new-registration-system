@@ -183,10 +183,10 @@
                                 <input type="hidden" name="room_id" value="{{ $room->id }}">
                                 <input type="hidden" name="event_id" value="{{ get_logged_in_user_event_id() }}">
                                 <div class="input-group input-group-sm">
-                                    <input type="text" placeholder="Registration Number" list="attendee_id" name="registration_no" required class="form-control">
-                                    <datalist id="attendee_id">
-                                        @foreach($participants as $participant)
-                                            <option value="{{ $participant->registration_no }}">{{ event_registrant_name($participant->stage_id) }}</option>
+                                    <input type="text" placeholder="Registration Number" list="unplaced_attendees" name="registration_no" required class="form-control">
+                                    <datalist id="unplaced_attendees">
+                                        @foreach($add_options as $option)
+                                            <option value="{{ $option['registration_no'] }}">{{ $option['name'] }}</option>
                                         @endforeach
                                     </datalist>
                                     <span class="input-group-btn">
@@ -205,7 +205,12 @@
                                 <input type="hidden" name="room_id" value="{{ $room->id }}">
                                 <input type="hidden" name="event_id" value="{{ get_logged_in_user_event_id() }}">
                                 <div class="input-group input-group-sm">
-                                    <input type="text" placeholder="Registration Number" list="attendee_id" name="registration_no" required class="form-control">
+                                    <input type="text" placeholder="Registration Number" list="placed_attendees" name="registration_no" required class="form-control">
+                                    <datalist id="placed_attendees">
+                                        @foreach($transfer_options as $option)
+                                            <option value="{{ $option['registration_no'] }}">{{ $option['name'] }}</option>
+                                        @endforeach
+                                    </datalist>
                                     <span class="input-group-btn">
 					                      <button type="submit" class="btn btn-warning btn-flat">Transfer</button>
 					                    </span>
@@ -229,21 +234,22 @@
                                         <th scope="col">Reg. #</th>
                                         <th scope="col">Name</th>
                                         <th scope="col">Phone #</th>
-                                        <th scope="col">Time</th>
+                                        <th scope="col">Assigned</th>
                                         <th scope="col">Del</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     @forelse($roommates as $key => $roommate)
-                                        <tr class="roommate_{{ $room->id }}">
+                                        <tr class="roommate_{{ $roommate->id }}">
                                             @php
-                                                $registrant = \App\Models\Registrant::where('id', $roommate->registrant_id)->first();
+                                                $registrant = $roommate->registrant;
+                                                $person = $registrant?->stage;
                                             @endphp
                                             <th scope="row">{{ ++$key }}</th>
                                             <td>{{ $registrant?->registration_no }}</td>
-                                            <td>{{ event_registrant_name($registrant?->stage_id ?? 0) }}</td>
-                                            <td>{{ $registrant?->stage?->phone_number }}</td>
-                                            <td>{{ $registrant?->check_in }}</td>
+                                            <td>{{ $person ? strtoupper(trim(preg_replace('/\s+/', ' ', title_names($person->title, $title_names).' '.$person->first_name.' '.$person->other_names.' '.$person->surname))) : '(removed)' }}</td>
+                                            <td>{{ $person?->phone_number }}</td>
+                                            <td>{{ $roommate->checkin_date ? \Carbon\Carbon::parse($roommate->checkin_date)->format('j M Y') : '' }}</td>
                                             <td>
                                                 <x-button
                                                     type='button'
@@ -261,6 +267,7 @@
                                             </td>
                                         </tr>
                                     @empty
+                                        <tr><td colspan="6" class="text-muted">No one is in this room yet.</td></tr>
                                     @endforelse
                                 </tbody>
                             </table>

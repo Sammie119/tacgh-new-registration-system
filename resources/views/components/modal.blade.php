@@ -69,7 +69,7 @@
                     },
                     success: function(data) {
                         if(data === 1) {
-                            document.querySelector(`.${name}_${id}`).remove();
+                            document.querySelector(`.${name}_${id}`)?.remove();
                             swal({
                                 title: "Deleted!",
                                 text: `${cap_name} Record deleted Successfully.`,
@@ -96,23 +96,12 @@
                                 },
                             });
                         }
-                    }
-                });
-
-                swal({
-                    title: "Deleted!",
-                    text: `${cap_name} Record deleted Successfully.`,
-                    type: "success",
-                    buttons: {
-                        confirm: {
-                            className: "btn btn-success",
-                        },
                     },
-                }).then(Delete => {
-                    if(Delete){
-                        if(type === 'refresh'){
-                            history.go(0);
-                        }
+                    error: function() {
+                        swal("Deletion Error!", `${cap_name} could not be deleted. Please refresh the page and try again.`, {
+                            icon: "error",
+                            buttons: { confirm: { className: "btn btn-danger" } },
+                        });
                     }
                 });
 

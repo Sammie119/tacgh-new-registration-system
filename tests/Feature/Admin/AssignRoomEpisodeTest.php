@@ -108,7 +108,7 @@ class AssignRoomEpisodeTest extends TestCase
         // genuine partial payment.
         OnlinePayment::create(['reg_id' => $stage->id, 'event_id' => $event->id, 'amount_paid' => 0, 'amount_to_pay' => 0, 'approved' => 2]);
 
-        $response = $this->actingAs($user)->post(route('add_roommate'), [
+        $response = $this->actingAs(tap($user)->update(['event_id' => $event->id]))->post(route('add_roommate'), [
             'room_id' => $room->id,
             'event_id' => $event->id,
             'registration_no' => 'REG-1',
@@ -151,7 +151,7 @@ class AssignRoomEpisodeTest extends TestCase
         // even though Registrant::where(...)->first() will no longer find it.
         $registrant->delete();
 
-        $response = $this->actingAs($user)->post(route('add_roommate'), [
+        $response = $this->actingAs(tap($user)->update(['event_id' => $event->id]))->post(route('add_roommate'), [
             'room_id' => $room->id,
             'event_id' => $event->id,
             'registration_no' => 'REG-1',
@@ -186,7 +186,7 @@ class AssignRoomEpisodeTest extends TestCase
         ]);
         $registrant->delete();
 
-        $response = $this->actingAs($user)->post(route('transfer_roommate'), [
+        $response = $this->actingAs(tap($user)->update(['event_id' => $event->id]))->post(route('transfer_roommate'), [
             'room_id' => $room->id,
             'event_id' => $event->id,
             'registration_no' => 'REG-1',
@@ -256,7 +256,7 @@ class AssignRoomEpisodeTest extends TestCase
             'created_by' => 1, 'updated_by' => 1,
         ]);
 
-        $response = $this->actingAs($user)->post(route('add_roommate'), [
+        $response = $this->actingAs(tap($user)->update(['event_id' => $event->id]))->post(route('add_roommate'), [
             'room_id' => $room->id,
             'event_id' => $event->id,
             'registration_no' => 'REG-1',
@@ -311,7 +311,7 @@ class AssignRoomEpisodeTest extends TestCase
             'created_by' => 1, 'updated_by' => 1,
         ]);
 
-        $response = $this->actingAs($user)->post(route('transfer_roommate'), [
+        $response = $this->actingAs(tap($user)->update(['event_id' => $event->id]))->post(route('transfer_roommate'), [
             'room_id' => $newRoom->id,
             'event_id' => $event->id,
             'registration_no' => 'REG-1',
