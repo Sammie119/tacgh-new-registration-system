@@ -9,6 +9,45 @@
             <x-notify-error :messages="Session::get('success')" :type="1"/>
             <x-notify-error :messages="Session::get('error')" :type="2"/>
 
+            @php
+                $toConfirm = $members->filter(fn ($m) => ! $m->registrant);
+                $batchStep = $summary->members === 0 ? 1 : ($toConfirm->isNotEmpty() ? 2 : ($summary->balance > 0 ? 3 : 5));
+                $batchMessage = match ($batchStep) {
+                    1 => 'Upload your member list to get started.',
+                    2 => 'Confirm each member\'s details. You can pay for members who are already confirmed at any time.',
+                    3 => 'Everyone is confirmed. Pay the balance of GHS '.number_format($summary->balance, 2).' to complete the batch.',
+                    default => 'Your whole batch is registered and paid for.',
+                };
+            @endphp
+            <x-progress-steps
+                :steps="[
+                    ['label' => 'Upload members', 'note' => $summary->members.' '.\Illuminate\Support\Str::plural('member', $summary->members)],
+                    ['label' => 'Confirm', 'note' => $summary->confirmed.' of '.$summary->members.' done'],
+                    ['label' => 'Payment'],
+                    ['label' => 'Done'],
+                ]"
+                :current="$batchStep"
+                :message="$batchMessage" />
+
+            @if($toConfirm->isNotEmpty())
+                <div class="alert alert-warning d-flex flex-column gap-2" role="alert">
+                    <div>
+                        <i class="bi bi-exclamation-circle-fill me-1"></i>
+                        <strong>{{ $toConfirm->count() }} {{ \Illuminate\Support\Str::plural('member', $toConfirm->count()) }} still {{ $toConfirm->count() === 1 ? 'needs' : 'need' }} confirming:</strong>
+                    </div>
+                    @foreach($toConfirm as $member)
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 bg-white rounded px-3 py-2">
+                            <span class="fw-semibold">{{ $member->name }}</span>
+                            <button type="button" class="btn btn-sm btn-primary"
+                                    data-bs-toggle="modal" data-bs-target="#confirmation"
+                                    data-bs-url="/registrant/batch/confirmation/{{ $member->stage->id }}">
+                                <i class="bi bi-person-check"></i> Confirm
+                            </button>
+                        </div>
+                    @endforeach
+                </div>
+            @endif
+
             {{-- At-a-glance summary for the batch leader --}}
             <div class="row g-3 mb-3">
                 <div class="col-6 col-lg-3">

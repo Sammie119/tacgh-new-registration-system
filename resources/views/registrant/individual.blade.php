@@ -18,6 +18,13 @@
             @endphp
             @if(!$confirmed)
                 <h3>Individual Registration Process</h3>
+                <x-progress-steps :steps="[
+                    ['label' => 'Your Details'],
+                    ['label' => 'Confirm'],
+                    ['label' => 'Payment'],
+                    ['label' => 'Done'],
+                ]" :current="2"
+                    message="Check your details and fees below, then press Submit to confirm your registration." />
                 <section class="section">
                     <div class="row">
                         <form action="{{ route('registrant.confirm') }}" method="post" onsubmit="return validatePhone();">
@@ -314,6 +321,19 @@
                         <i class="bi bi-printer"></i> Registration slip
                     </a>
                 </div>
+
+                @php
+                    $balanceDue = max((float) $confirmed_registrant->total_fee - $amount_paid, 0);
+                @endphp
+                <x-progress-steps :steps="[
+                    ['label' => 'Your Details'],
+                    ['label' => 'Confirm'],
+                    ['label' => 'Payment'],
+                    ['label' => 'Done'],
+                ]" :current="$balanceDue > 0 ? 3 : 5"
+                    :message="$balanceDue > 0
+                        ? 'Your registration is confirmed. Pay the balance of GHS '.number_format($balanceDue, 2).' to complete it.'
+                        : 'You are fully registered. Print your registration slip and bring it to the registration desk.'" />
 
                 <x-payment-summary :total="$confirmed_registrant->total_fee" :paid="$amount_paid" title="Your Payment">
                     <form id="makePaymentForm" action="{{ route('make_payment') }}" method="POST" class="row g-2 align-items-end">

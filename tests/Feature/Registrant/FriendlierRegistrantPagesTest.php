@@ -199,4 +199,66 @@ class FriendlierRegistrantPagesTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/selected\s+value="1"/', $html);
         $this->assertStringNotContainsString('is-invalid', $html);
     }
+
+    // ---- #1 Registration progress bar ----
+
+    public function test_individual_progress_is_on_confirm_before_confirmation(): void
+    {
+        $event = $this->createEvent();
+        $stage = $this->createStage($event, 'TOK1', ['confirmed' => 'No']);
+
+        $response = $this->withSession(['registrant' => $stage])->get(route('registrant_page'));
+
+        $response->assertOk();
+        $response->assertSee('data-progress-step="2"', false);
+        $response->assertSee('Step 2 of 4 · Confirm');
+    }
+
+    public function test_individual_progress_is_on_payment_while_a_balance_is_due(): void
+    {
+        $stage = $this->confirmedIndividual(40);
+
+        $response = $this->withSession(['registrant' => $stage])->get(route('registrant_page'));
+
+        $response->assertSee('data-progress-step="3"', false);
+        $response->assertSee('Pay the balance of GHS 60.00');
+    }
+
+    public function test_individual_progress_is_complete_once_paid_in_full(): void
+    {
+        $stage = $this->confirmedIndividual(100);
+
+        $response = $this->withSession(['registrant' => $stage])->get(route('registrant_page'));
+
+        $response->assertSee('data-progress-step="complete"', false);
+        $response->assertSee('All steps complete');
+    }
+
+    public function test_batch_progress_lists_members_still_to_confirm(): void
+    {
+        $batch = $this->batchWithMembers(3);
+        $unconfirmed = RegistrantStage::where(['batch_no' => 7, 'first_name' => 'Member2'])->first();
+
+        $response = $this->withSession(['registrant' => $batch])->get(route('registrant_page_batch'));
+
+        $response->assertSee('data-progress-step="2"', false);
+        $response->assertSee('2 of 3 done');
+        $response->assertSee('1 member still needs confirming');
+        $response->assertSee('data-bs-url="/registrant/batch/confirmation/'.$unconfirmed->id.'"', false);
+    }
+
+    public function test_batch_progress_moves_to_payment_then_done(): void
+    {
+        $batch = $this->batchWithMembers(1); // one confirmed member, part-paid
+
+        $this->withSession(['registrant' => $batch])->get(route('registrant_page_batch'))
+            ->assertSee('data-progress-step="3"', false)
+            ->assertDontSee('still needs confirming');
+
+        $stageId = RegistrantStage::where('batch_no', 7)->value('id');
+        OnlinePayment::create(['reg_id' => $stageId, 'event_id' => $batch->event_id, 'amount_paid' => 75, 'amount_to_pay' => 100]);
+
+        $this->withSession(['registrant' => $batch])->get(route('registrant_page_batch'))
+            ->assertSee('data-progress-step="complete"', false);
+    }
 }
