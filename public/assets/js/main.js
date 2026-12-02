@@ -353,6 +353,7 @@ window.loadModalBody = function (modal, url) {
       const reason = xhr.status === 403 ? "You don't have permission to open this."
         : xhr.status === 404 ? 'This record could not be found. It may have been removed.'
         : xhr.status === 419 || xhr.status === 401 ? 'Your session has expired. Please refresh the page and sign in again.'
+        : xhr.status === 409 ? 'Please choose an event first. Refresh the page to pick one.'
         : "Couldn't load this form. Please check your connection and try again.";
       body.innerHTML =
         '<div class="alert alert-danger d-flex align-items-center justify-content-between gap-2 flex-wrap mb-0" role="alert">' +

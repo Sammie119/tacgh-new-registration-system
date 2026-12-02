@@ -47,8 +47,9 @@ class AuthenticatedSessionController extends Controller
      */
     public function destroy(Request $request): RedirectResponse
     {
-        User::find(get_logged_in_user_id())->update(['event_id' => null]);
-
+        // The active event is deliberately kept: clearing it here also cleared
+        // it for this account's other signed-in sessions (another device or
+        // tab), which then crashed. Login sets it again anyway.
         Auth::guard('web')->logout();
 
         $request->session()->invalidate();

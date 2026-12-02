@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\AccommodationController;
 use App\Http\Controllers\Admin\AccommodationRoomController;
 use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\AssignedRoomEpisodeController;
+use App\Http\Controllers\Admin\ChooseEventController;
 use App\Http\Controllers\Admin\DownloadController;
 use App\Http\Controllers\Admin\DropdownController;
 use App\Http\Controllers\Admin\EventController;
@@ -20,6 +21,10 @@ use App\Http\Controllers\RegistrantController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('auth')->group(function () {
+    // Picking an active event must work while the user has none.
+    Route::get('/admin/choose_event', [ChooseEventController::class, 'show'])->name('event.choose');
+    Route::post('/admin/choose_event', [ChooseEventController::class, 'store'])->name('event.choose.store');
+
     Route::prefix('admin')->group(function () {
         Route::controller(AdminController::class)->group(function () {
             Route::get('/dashboard', 'index')->middleware(['verified'])->name('dashboard');

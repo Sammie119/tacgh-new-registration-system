@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\NoActiveEventException;
 use App\Models\Admin\Accommodation;
 use App\Models\Admin\AccommodationBlock;
 use App\Models\Admin\AccommodationRoom;
@@ -26,7 +27,15 @@ if (! function_exists('get_logged_in_user_id')) {
 if (! function_exists('get_logged_in_user_event_id')) {
     function get_logged_in_user_event_id(): int
     {
-        return Auth::user()->event_id;
+        $eventId = Auth::user()?->event_id;
+
+        // No active event (e.g. the account was signed out elsewhere): send
+        // the user to pick one instead of failing with a TypeError.
+        if (! $eventId) {
+            throw new NoActiveEventException;
+        }
+
+        return (int) $eventId;
     }
 }
 
