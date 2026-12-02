@@ -14,7 +14,7 @@
                     <div class="card">
                         <div class="card-body">
                             <div class="d-flex justify-content-between align-items-center">
-                                <h5 class="card-title">Financial Report</h5>
+                                <h5 class="card-title">{{ $header ?? 'Financial Report' }}</h5>
                                 <div class="d-flex">
                                     <form>
                                         <input type="hidden" name="report" value="generate_report">
@@ -22,7 +22,7 @@
                                             type="button"
                                             icon="bi bi-arrow-clockwise"
                                             class="btn-primary rounded-pill"
-                                            title="Add New Record"
+                                            title="Build the report for the active event"
                                             name="Generate Report"
                                             type="submit"
                                         />
@@ -31,7 +31,7 @@
                                         type="button"
                                         icon="bi bi-x-lg"
                                         class="btn-danger rounded-pill"
-                                        title="Add New Record"
+                                        title="Clear the report"
                                         name="Clear"
                                         style="margin-left: 5px"
                                         onclick="window.location.href='{{ route('financial_report') }}'"
@@ -112,7 +112,7 @@
                                                             <?php $amount = $income - $finance_expense->sum('amount'); ?>
                                                             <th>SURPLUS OR DEFICIT (INCOME less EXPENSES):</th>
                                                             <th></th>
-                                                            <th style="text-align: right">{{ ($amount) ? number_format($amount,2) : "(".number_format($amount,2).")" }}</th>
+                                                            <th style="text-align: right">{{ $amount < 0 ? "(".number_format(abs($amount), 2).")" : number_format($amount, 2) }}</th>
                                                         </tr>
                                                     @else
                                                         <tr>
@@ -152,7 +152,7 @@
                                                         @endforeach
                                                         @foreach($finance_income as $f_income)
                                                             <tr>
-                                                                <td style="padding-left: 20px;">{{ ($f_income->transaction_type == 'Others') ? $f_income->description : ($dropdown_names[$f_income->transaction_type] ?? null) }}</td>
+                                                                <td style="padding-left: 20px;">{{ $dropdown_names[$f_income->transaction_type] ?? 'Other' }}@if($f_income->description) <span class="text-muted">– {{ $f_income->description }}</span>@endif</td>
                                                                 <td style="text-align: right">{{ number_format($f_income->amount, 2) }}</td>
                                                                 <td></td>
                                                             </tr>
@@ -169,7 +169,7 @@
                                                         </tr>
                                                         @foreach($finance_expense as $expense)
                                                             <tr>
-                                                                <td style="padding-left: 20px;">{{ ($expense->transaction_type == 'Others') ? $expense->description : ($dropdown_names[$expense->transaction_type] ?? null) }}</td>
+                                                                <td style="padding-left: 20px;">{{ $dropdown_names[$expense->transaction_type] ?? 'Other' }}@if($expense->description) <span class="text-muted">– {{ $expense->description }}</span>@endif</td>
                                                                 <td style="text-align: right">{{ number_format($expense->amount, 2) }}</td>
                                                                 <td></td>
                                                             </tr>
@@ -182,7 +182,7 @@
                                                         <tr>
                                                             <th>SURPLUS OR DEFICIT (INCOME less EXPENSES):</th>
                                                             <th></th>
-                                                            <th style="text-align: right">{{ ($amount) ? number_format($amount,2) : "(".number_format($amount,2).")" }}</th>
+                                                            <th style="text-align: right">{{ $amount < 0 ? "(".number_format(abs($amount), 2).")" : number_format($amount, 2) }}</th>
                                                         </tr>
                                                         <tr>
                                                             <td colspan="4" style="text-align: right">

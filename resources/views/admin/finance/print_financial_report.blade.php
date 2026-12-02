@@ -26,16 +26,16 @@
                     <th></th>
                     <th></th>
                 </tr>
-                @foreach($online_payments as $online)
+                @foreach($online_payments->where('amount_paid', '>', 0) as $online)
                     <tr>
-                        <td style="padding-left: 20px;">Online Payment - {{ $registrant_names[$online->reg_id] ?? null }}</td>
+                        <td style="padding-left: 20px;">Registration - {{ $registrant_names[$online->reg_id] ?? null }}</td>
                         <td style="text-align: right">{{ number_format($online->amount_paid, 2) }}</td>
                         <td></td>
                     </tr>
                 @endforeach
                 @foreach($finance_income as $f_income)
                     <tr>
-                        <td style="padding-left: 20px;">{{ ($f_income->transaction_type == 'Others') ? $f_income->description : ($dropdown_names[$f_income->transaction_type] ?? null) }}</td>
+                        <td style="padding-left: 20px;">{{ $dropdown_names[$f_income->transaction_type] ?? 'Other' }}@if($f_income->description) <span class="text-muted">– {{ $f_income->description }}</span>@endif</td>
                         <td style="text-align: right">{{ number_format($f_income->amount, 2) }}</td>
                         <td></td>
                     </tr>
@@ -52,7 +52,7 @@
                 </tr>
                 @foreach($finance_expense as $expense)
                     <tr>
-                        <td style="padding-left: 20px;">{{ ($expense->transaction_type == 'Others') ? $expense->description : ($dropdown_names[$expense->transaction_type] ?? null) }}</td>
+                        <td style="padding-left: 20px;">{{ $dropdown_names[$expense->transaction_type] ?? 'Other' }}@if($expense->description) <span class="text-muted">– {{ $expense->description }}</span>@endif</td>
                         <td style="text-align: right">{{ number_format($expense->amount, 2) }}</td>
                         <td></td>
                     </tr>
@@ -65,7 +65,7 @@
                 <tr>
                     <th>SURPLUS OR DEFICIT (INCOME less EXPENSES):</th>
                     <th></th>
-                    <th style="text-align: right">{{ ($amount) ? number_format($amount,2) : "(".number_format($amount,2).")" }}</th>
+                    <th style="text-align: right">{{ $amount < 0 ? "(".number_format(abs($amount), 2).")" : number_format($amount, 2) }}</th>
                 </tr>
             @else
                 <tr>
