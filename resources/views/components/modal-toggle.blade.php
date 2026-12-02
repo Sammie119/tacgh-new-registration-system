@@ -20,12 +20,10 @@
         exampleModalToggle.addEventListener('show.bs.modal', event => {
             // Button that triggered the modal
             const button = event.relatedTarget
+            if (!button) return
 
-            // Ajax Request
-            const url = button.getAttribute('data-bs-url2')
-            $.get(`${url}`, function(result) {
-                $(exampleModalToggle).find(".modal-body").html(result);
-            })
+            // Ajax Request - spinner while loading, message if it fails
+            window.loadModalBody(exampleModalToggle, button.getAttribute('data-bs-url2'))
 
             // Set Modal title
             const recipient = button.getAttribute('data-bs-title2')

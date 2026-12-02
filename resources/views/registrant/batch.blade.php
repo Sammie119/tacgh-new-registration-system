@@ -201,12 +201,10 @@
             exampleModal.addEventListener('show.bs.modal', event => {
                 // Button that triggered the modal
                 const button = event.relatedTarget
+                if (!button) return
 
-                // Ajax Request
-                const url = button.getAttribute('data-bs-url')
-                $.get(`${url}`, function(result) {
-                    $(exampleModal).find(".modal-body").html(result);
-                })
+                // Ajax Request - spinner while loading, message if it fails
+                window.loadModalBody(exampleModal, button.getAttribute('data-bs-url'))
             })
         }
 

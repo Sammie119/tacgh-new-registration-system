@@ -319,3 +319,48 @@
   }
 
 })();
+/**
+ * Load a popup's form into its .modal-body.
+ * Shows a spinner while loading and a clear message (with Try again) if it
+ * fails, instead of an empty or stale popup. A slow reply that arrives after
+ * the popup was reopened for something else is ignored.
+ */
+window.loadModalBody = function (modal, url) {
+  const body = modal && modal.querySelector('.modal-body');
+  if (!body) return;
+
+  const requestId = String(Date.now()) + Math.random();
+  modal.dataset.loadingRequest = requestId;
+
+  if (!url || url === 'null' || url === 'undefined') {
+    body.innerHTML = '<div class="alert alert-warning mb-0">Nothing to show here.</div>';
+    return;
+  }
+
+  body.innerHTML =
+    '<div class="d-flex flex-column align-items-center justify-content-center py-5 text-muted" role="status" aria-live="polite">' +
+      '<div class="spinner-border text-primary mb-2" aria-hidden="true"></div>' +
+      '<span>Loading…</span>' +
+    '</div>';
+
+  $.get(url)
+    .done(function (result) {
+      if (modal.dataset.loadingRequest !== requestId) return;
+      $(body).html(result);
+    })
+    .fail(function (xhr) {
+      if (modal.dataset.loadingRequest !== requestId) return;
+      const reason = xhr.status === 403 ? "You don't have permission to open this."
+        : xhr.status === 404 ? 'This record could not be found. It may have been removed.'
+        : xhr.status === 419 || xhr.status === 401 ? 'Your session has expired. Please refresh the page and sign in again.'
+        : "Couldn't load this form. Please check your connection and try again.";
+      body.innerHTML =
+        '<div class="alert alert-danger d-flex align-items-center justify-content-between gap-2 flex-wrap mb-0" role="alert">' +
+          '<span><i class="bi bi-exclamation-triangle-fill me-1"></i>' + reason + '</span>' +
+          '<button type="button" class="btn btn-sm btn-outline-danger" data-modal-retry>Try again</button>' +
+        '</div>';
+      body.querySelector('[data-modal-retry]').addEventListener('click', function () {
+        window.loadModalBody(modal, url);
+      });
+    });
+};
