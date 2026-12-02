@@ -47,7 +47,9 @@ class RegistrantPipe
                 return $existing;
             }
 
-            $nextNumber = Registrant::where('event_id', $data['event_id'])->lockForUpdate()->count() + 1;
+            // withTrashed(): a removed record still holds its number, so
+            // counting only live rows would hand that number out again.
+            $nextNumber = Registrant::withTrashed()->where('event_id', $data['event_id'])->lockForUpdate()->count() + 1;
 
             return Registrant::create(array_merge([
                 'stage_id' => $data['id'],

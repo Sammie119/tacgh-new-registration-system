@@ -14,9 +14,14 @@ class RegistrantStage extends Model
 
     protected $guarded = [];
 
+    /**
+     * The person's registration record. Always the earliest one, so people
+     * with duplicate records (see Registrant::primaryIdsFor) resolve to the
+     * same record on every page.
+     */
     public function stage()
     {
-        return $this->hasOne(Registrant::class, 'stage_id', 'id');
+        return $this->hasOne(Registrant::class, 'stage_id', 'id')->oldestOfMany();
     }
 
     public function onlinePayments()

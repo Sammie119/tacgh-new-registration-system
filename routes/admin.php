@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\AccommodationController;
 use App\Http\Controllers\Admin\AccommodationRoomController;
 use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\AssignedRoomEpisodeController;
+use App\Http\Controllers\Admin\AttendanceController;
 use App\Http\Controllers\Admin\ChooseEventController;
 use App\Http\Controllers\Admin\DownloadController;
 use App\Http\Controllers\Admin\DropdownController;
@@ -113,37 +114,7 @@ Route::middleware('auth')->group(function () {
                 Route::post('/transfer_roommate', 'transferRoomMate')->name('transfer_roommate');
             });
 
-            Route::get('/check_in/{registrant_id}', function ($registrant_id) {
-                $check = \App\Models\Registrant::where('stage_id', $registrant_id)->first();
-                if (is_null($check->check_in)) {
-                    $check->update([
-                        'check_in' => now()->format('Y-m-d H:i:s'),
-                        'check_in_by' => get_logged_in_user_id(),
-                    ]);
-
-                    return redirect()->back()->with('success', 'Registrant checked in successfully');
-                } else {
-                    $check->update([
-                        'check_in' => null,
-                        'check_in_by' => get_logged_in_user_id(),
-                    ]);
-
-                    return redirect()->back()->with('success', 'Registrant checked in cleared successfully');
-                }
-            })->name('check_in');
-
-            Route::get('/check_out/{registrant_id}', function ($registrant_id) {
-                $check = \App\Models\Registrant::where('stage_id', $registrant_id)->first();
-                if (is_null($check->check_out)) {
-                    $check->update(['check_out' => now()->format('Y-m-d H:i:s')]);
-
-                    return redirect()->back()->with('success', 'Registrant checked out successfully');
-                } else {
-                    $check->update(['check_out' => null]);
-
-                    return redirect()->back()->with('success', 'Registrant checked out cleared successfully');
-                }
-            })->name('check_out');
+            Route::post('/registrants/{stage}/attendance', [AttendanceController::class, 'update'])->name('registrant.attendance');
         });
 
         Route::group(['middleware' => ['role:'.RolesEnum::SYSTEMADMIN->value.'|'.RolesEnum::FINANCE->value.'|'.RolesEnum::SUPERADMIN->value]], function () {

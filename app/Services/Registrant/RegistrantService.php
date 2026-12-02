@@ -57,7 +57,7 @@ class RegistrantService
         $data['room_names'] = AccommodationRoom::whereIn('accommodation_rooms.id', $roomIds)
             ->join('accommodations', 'accommodations.id', '=', 'accommodation_rooms.residence_id')
             ->join('accommodation_blocks', 'accommodation_blocks.id', '=', 'accommodation_rooms.block_id')
-            ->selectRaw("accommodation_rooms.id, CONCAT(accommodation_rooms.prefix, accommodation_rooms.room_no, accommodation_rooms.suffix, ' in ', accommodations.name, ', ', accommodation_blocks.name) as room_name")
+            ->selectRaw("accommodation_rooms.id, CONCAT(COALESCE(accommodation_rooms.prefix, ''), accommodation_rooms.room_no, COALESCE(accommodation_rooms.suffix, ''), ' in ', accommodations.name, ', ', accommodation_blocks.name) as room_name")
             ->pluck('room_name', 'accommodation_rooms.id');
 
         return view('admin.registrant.index', $data);
@@ -99,7 +99,7 @@ class RegistrantService
         $rooms = AccommodationRoom::whereIn('accommodation_rooms.id', $roomIds)
             ->join('accommodations', 'accommodations.id', '=', 'accommodation_rooms.residence_id')
             ->join('accommodation_blocks', 'accommodation_blocks.id', '=', 'accommodation_rooms.block_id')
-            ->selectRaw("accommodation_rooms.id, CONCAT(accommodation_rooms.prefix, accommodation_rooms.room_no, accommodation_rooms.suffix, ' in ', accommodations.name, ', ', accommodation_blocks.name) as room_name")
+            ->selectRaw("accommodation_rooms.id, CONCAT(COALESCE(accommodation_rooms.prefix, ''), accommodation_rooms.room_no, COALESCE(accommodation_rooms.suffix, ''), ' in ', accommodations.name, ', ', accommodation_blocks.name) as room_name")
             ->pluck('room_name', 'accommodation_rooms.id');
 
         $rows = $stages->map(fn ($stage) => [
@@ -610,7 +610,7 @@ class RegistrantService
     {
         $ids = $batch->pluck('id');
 
-        $confirmed = Registrant::whereIn('stage_id', $ids)->get()->keyBy('stage_id');
+        $confirmed = Registrant::whereIn('stage_id', $ids)->orderByDesc('id')->get()->keyBy('stage_id');
         $paid = OnlinePayment::whereIn('reg_id', $ids)->actualPayments()
             ->selectRaw('reg_id, SUM(amount_paid) as paid')
             ->groupBy('reg_id')
@@ -626,7 +626,7 @@ class RegistrantService
         $roomNames = AccommodationRoom::whereIn('accommodation_rooms.id', $roomIds)
             ->join('accommodations', 'accommodations.id', '=', 'accommodation_rooms.residence_id')
             ->join('accommodation_blocks', 'accommodation_blocks.id', '=', 'accommodation_rooms.block_id')
-            ->selectRaw("accommodation_rooms.id, CONCAT(accommodation_rooms.prefix, accommodation_rooms.room_no, accommodation_rooms.suffix, ' in ', accommodations.name, ', ', accommodation_blocks.name) as room_name")
+            ->selectRaw("accommodation_rooms.id, CONCAT(COALESCE(accommodation_rooms.prefix, ''), accommodation_rooms.room_no, COALESCE(accommodation_rooms.suffix, ''), ' in ', accommodations.name, ', ', accommodation_blocks.name) as room_name")
             ->pluck('room_name', 'accommodation_rooms.id');
 
         $members = $batch->map(function ($stage) use ($confirmed, $paid, $lookupNames, $roomNames) {

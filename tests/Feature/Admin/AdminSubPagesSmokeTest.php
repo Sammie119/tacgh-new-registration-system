@@ -128,7 +128,7 @@ class AdminSubPagesSmokeTest extends TestCase
         ]);
         Registrant::create(['registration_no' => 'CHK-1', 'stage_id' => $stage->id, 'event_id' => $this->event->id]);
 
-        $response = $this->actingAs($this->admin)->get(route('check_in', $stage->id));
+        $response = $this->actingAs($this->admin)->post(route('registrant.attendance', $stage->id), ['action' => 'check_in']);
 
         $response->assertRedirect();
     }
@@ -144,9 +144,9 @@ class AdminSubPagesSmokeTest extends TestCase
             'emergency_contacts_name' => 'Contact', 'attendance_type' => 'In-Person',
             'event_id' => $this->event->id, 'disability' => 0, 'confirmed' => 'Yes', 'token' => 'CHKTOK2',
         ]);
-        Registrant::create(['registration_no' => 'CHK-2', 'stage_id' => $stage->id, 'event_id' => $this->event->id]);
+        Registrant::create(['registration_no' => 'CHK-2', 'stage_id' => $stage->id, 'event_id' => $this->event->id, 'check_in' => now()]);
 
-        $response = $this->actingAs($this->admin)->get(route('check_out', $stage->id));
+        $response = $this->actingAs($this->admin)->post(route('registrant.attendance', $stage->id), ['action' => 'check_out']);
 
         $response->assertRedirect();
     }

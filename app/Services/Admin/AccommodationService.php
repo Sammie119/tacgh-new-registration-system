@@ -202,7 +202,7 @@ class AccommodationService
 
         $data['venue_id'] = Accommodation::find($data['room']->residence_id)?->venue_id;
         $data['roommates'] = AssignedRoomEpisode::where(['room_id' => $data['room']->id, 'event_id' => get_logged_in_user_event_id()])->get();
-        $data['participants'] = Registrant::where('event_id', get_logged_in_user_event_id())->get();
+        $data['participants'] = Registrant::whereIn('id', Registrant::primaryIdsFor(get_logged_in_user_event_id()))->get();
 
         return view('admin.accommodation.room.room', $data);
     }
@@ -338,7 +338,8 @@ class AccommodationService
             ->get(['id', 'batch_no']);
 
         $registrants = Registrant::whereIn('stage_id', $stages->pluck('id'))
-            ->get(['stage_id', 'room_no', 'total_fee'])->keyBy('stage_id');
+            ->orderByDesc('id') // keyBy keeps the last row: the earliest record wins
+            ->get(['id', 'stage_id', 'room_no', 'total_fee'])->keyBy('stage_id');
 
         $paidTotals = OnlinePayment::whereIn('reg_id', $stages->pluck('id'))
             ->selectRaw('reg_id, SUM(amount_paid) as total_paid')
@@ -383,7 +384,7 @@ class AccommodationService
             ->where('need_accommodation', 1)
             ->get();
 
-        $registrants = Registrant::whereIn('stage_id', $stages->pluck('id'))->get()->keyBy('stage_id');
+        $registrants = Registrant::whereIn('stage_id', $stages->pluck('id'))->orderByDesc('id')->get()->keyBy('stage_id');
 
         $paidTotals = OnlinePayment::whereIn('reg_id', $stages->pluck('id'))
             ->selectRaw('reg_id, SUM(amount_paid) as total_paid')

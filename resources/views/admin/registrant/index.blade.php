@@ -43,19 +43,18 @@
                             </form>
 
                             <x-result-count :paginator="$registrants" label="registrants" />
-                            <table class="table">
+                            <div class="table-responsive">
+                            <table class="table align-middle">
                                 <thead>
                                 <tr>
                                     <th class="no-sort">#</th>
                                     <th>Name</th>
-                                    <th>Reg. #</th>
-                                    <th>gender</th>
-                                    <th>phone_number</th>
+                                    <th>Reg. No.</th>
+                                    <th>Gender</th>
+                                    <th>Phone</th>
                                     <th>Room</th>
-                                    <th>ChkIn</th>
-                                    <th>ChkOut</th>
-                                    <th>ChckIn By</th>
-                                    <th class="no-sort">Action</th>
+                                    <th>Attendance</th>
+                                    <th class="no-sort text-end">Action</th>
                                 </tr>
                                 </thead>
                                 <tbody>
@@ -63,9 +62,12 @@
                                     @php
                                         $confirmed_registrant = $registrant->stage;
                                         $registrant_name = strtoupper(trim(title_names($registrant->title, $dropdown_names).' '.$registrant->first_name.' '.$registrant->other_names.' '.$registrant->surname));
+                                        $checkedInAt = $confirmed_registrant?->check_in ? \Carbon\Carbon::parse($confirmed_registrant->check_in) : null;
+                                        $checkedOutAt = $confirmed_registrant?->check_out ? \Carbon\Carbon::parse($confirmed_registrant->check_out) : null;
+                                        $checkedInBy = $check_in_by_names[$confirmed_registrant->check_in_by ?? null] ?? null;
                                     @endphp
 
-                                    <tr class="venue_{{ $registrant->id }}">
+                                    <tr class="registrant_{{ $registrant->id }}">
                                         <td style="width: 50px">{{ $registrants->firstItem() + $key }}</td>
                                         <td>
                                             <a href="#"
@@ -77,32 +79,52 @@
                                                title="View Details"
                                             >{{ $registrant_name }}</a>
                                         </td>
-                                        <td>{{ $confirmed_registrant->registration_no ?? 'NULL' }}</td>
+                                        <td class="text-nowrap">{{ $confirmed_registrant->registration_no ?? '—' }}</td>
                                         <td>{{ $dropdown_names[$registrant->gender] ?? null }}</td>
-                                        <td>{{ $registrant->phone_number }}</td>
-                                        <td>{{ $room_names[$confirmed_registrant->room_no ?? null] ?? null }}</td>
-                                        <td>{{ $confirmed_registrant->check_in ?? null }}</td>
-                                        <td>{{ $confirmed_registrant->check_out ?? null }}</td>
-                                        <td>{{ $check_in_by_names[$confirmed_registrant->check_in_by ?? null] ?? null }}</td>
-                                        <td>
-                                            <x-button
-                                                type='button'
-                                                class="btn-icon btn-primary btn-sm"
-                                                icon="bi bi-hand-thumbs-up-fill"
-                                                name=""
-                                                data-bs-toggle="modal"
-                                                data-bs-target="#confirmation"
-                                                title="Edit"
-                                                onclick="window.location.href='{{ route('check_in', $registrant->id) }}'"
-                                            /> <br>
-                                            <x-button
-                                                type='button'
-                                                class="btn-icon btn-danger btn-sm mt-1"
-                                                icon="bi bi-hand-thumbs-down-fill"
-                                                name=""
-                                                title="Delete"
-                                                onclick="window.location.href='{{ route('check_out', $registrant->id) }}'"
-                                            />
+                                        <td class="text-nowrap">{{ $registrant->phone_number }}</td>
+                                        <td class="small">{{ $room_names[$confirmed_registrant->room_no ?? null] ?? '—' }}</td>
+                                        <td class="small" data-attendance="{{ $checkedOutAt ? 'out' : ($checkedInAt ? 'in' : 'none') }}">
+                                            @if($checkedOutAt)
+                                                <span class="badge bg-secondary">Checked out</span>
+                                                <div class="text-muted">In {{ $checkedInAt?->format('j M, g:i a') }}@if($checkedInBy) · by {{ $checkedInBy }}@endif</div>
+                                                <div class="text-muted">Out {{ $checkedOutAt->format('j M, g:i a') }}</div>
+                                            @elseif($checkedInAt)
+                                                <span class="badge bg-success">Checked in</span>
+                                                <div class="text-muted">{{ $checkedInAt->format('j M, g:i a') }}@if($checkedInBy) · by {{ $checkedInBy }}@endif</div>
+                                            @else
+                                                <span class="badge bg-light text-secondary border">Not checked in</span>
+                                            @endif
+                                        </td>
+                                        <td class="text-end text-nowrap">
+                                            @if($confirmed_registrant)
+                                                @php $attendanceUrl = route('registrant.attendance', $registrant->id); @endphp
+                                                @if(! $checkedInAt)
+                                                    <form method="POST" action="{{ $attendanceUrl }}" class="d-inline">
+                                                        @csrf
+                                                        <input type="hidden" name="action" value="check_in">
+                                                        <button type="submit" class="btn btn-sm btn-success"><i class="bi bi-box-arrow-in-right"></i> Check in</button>
+                                                    </form>
+                                                @elseif(! $checkedOutAt)
+                                                    <form method="POST" action="{{ $attendanceUrl }}" class="d-inline">
+                                                        @csrf
+                                                        <input type="hidden" name="action" value="check_out">
+                                                        <button type="submit" class="btn btn-sm btn-outline-secondary"><i class="bi bi-box-arrow-right"></i> Check out</button>
+                                                    </form>
+                                                    <form method="POST" action="{{ $attendanceUrl }}" class="d-inline"
+                                                          onsubmit="return confirm('Undo the check-in for {{ addslashes($registrant_name) }}?');">
+                                                        @csrf
+                                                        <input type="hidden" name="action" value="undo_check_in">
+                                                        <button type="submit" class="btn btn-sm btn-link text-danger" title="Undo check-in">Undo</button>
+                                                    </form>
+                                                @else
+                                                    <form method="POST" action="{{ $attendanceUrl }}" class="d-inline"
+                                                          onsubmit="return confirm('Undo the check-out for {{ addslashes($registrant_name) }}?');">
+                                                        @csrf
+                                                        <input type="hidden" name="action" value="undo_check_out">
+                                                        <button type="submit" class="btn btn-sm btn-link text-danger" title="Undo check-out">Undo check-out</button>
+                                                    </form>
+                                                @endif
+                                            @endif
                                         </td>
                                     </tr>
                                 @empty
@@ -112,6 +134,7 @@
                                 @endforelse
                                 </tbody>
                             </table>
+                            </div>
 
                             {{ $registrants->links() }}
 

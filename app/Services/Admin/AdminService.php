@@ -41,7 +41,8 @@ class AdminService
             ->groupByRaw('DATE(created_at)')
             ->orderBy('day')
             ->pluck('total', 'day');
-        $data['fees_expected'] = (float) Registrant::where('event_id', $eventId)->sum('total_fee');
+        // Each person's fee once, even if they have duplicate registration records.
+        $data['fees_expected'] = (float) Registrant::whereIn('id', Registrant::primaryIdsFor($eventId))->sum('total_fee');
         $data['fees_collected'] = (float) OnlinePayment::where('event_id', $eventId)->actualPayments()->sum('amount_paid');
         $data['beds_in_use'] = AssignedRoomEpisode::where(['event_id' => $eventId, 'active_flag' => 1])->count();
 

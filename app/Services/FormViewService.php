@@ -206,6 +206,7 @@ class FormViewService
                     ->get();
 
                 $data['confirmed_registrants'] = Registrant::whereIn('stage_id', $data['registrants']->pluck('id'))
+                    ->orderByDesc('id') // keyBy keeps the last row: the earliest record wins
                     ->get()->keyBy('stage_id');
 
                 // Same rule as AssignRoomEpisodeService::addRoomMate()/the

@@ -40,7 +40,7 @@ class FinanceService
 
         $query = $this->financeRows($id, $search)
             ->select('registrants_stage.*')
-            ->with('stage:id,stage_id,registration_no,total_fee')
+            ->with('stage:registrants.id,registrants.stage_id,registrants.registration_no,registrants.total_fee')
             ->orderByDesc('registrants_stage.id');
 
         $this->applyStatusFilter($query, $status);
@@ -126,7 +126,9 @@ class FinanceService
                     ->where('registrants.total_fee', '>', 0)
                     ->whereNull('registrants.deleted_at');
             })
-            ->leftJoinSub($payTotals, 'pay', 'pay.reg_id', '=', 'registrants_stage.id');
+            ->leftJoinSub($payTotals, 'pay', 'pay.reg_id', '=', 'registrants_stage.id')
+            // One row per person even if they have duplicate registration records.
+            ->whereIn('registrants.id', Registrant::primaryIdsFor($eventId));
 
         if (! empty($search)) {
             $query->where(function ($q) use ($search) {

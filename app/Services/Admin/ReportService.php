@@ -65,7 +65,7 @@ class ReportService
         // not just event_id, so a Registrant row left orphaned by a stage
         // that was hard-deleted outside the normal removal flow doesn't
         // inflate these counts past the real Total Registrants figure.
-        $registrants = Registrant::where('event_id', $eventId)
+        $registrants = Registrant::whereIn('id', Registrant::primaryIdsFor($eventId))
             ->whereIn('stage_id', $stages->pluck('id'))
             ->get(['registration_type', 'accommodation_type']);
         $data['registration_fee_type_counts'] = $registrants->countBy('registration_type');
