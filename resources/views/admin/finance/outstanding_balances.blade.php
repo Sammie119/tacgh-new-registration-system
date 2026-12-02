@@ -38,6 +38,7 @@
                             </form>
 
                             <!-- Table with stripped rows -->
+                            <x-result-count :paginator="$balances" label="registrants with a balance" />
                             <table class="table">
                                 <thead>
                                 <tr>

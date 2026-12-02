@@ -45,6 +45,7 @@
                                 </div>
                             </form>
 
+                            <x-result-count :paginator="$activities" label="entries" />
                             <table class="table">
                                 <thead>
                                 <tr>

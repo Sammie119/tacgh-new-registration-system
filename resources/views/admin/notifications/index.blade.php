@@ -42,6 +42,7 @@
                                 </div>
                             </form>
 
+                            <x-result-count :paginator="$logs" label="messages" />
                             <table class="table">
                                 <thead>
                                 <tr>

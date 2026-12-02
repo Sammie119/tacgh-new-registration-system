@@ -37,6 +37,7 @@
                                 </div>
                             </form>
 
+                            <x-result-count :paginator="$registrants" label="registrants" />
                             <table class="table">
                                 <thead>
                                 <tr>

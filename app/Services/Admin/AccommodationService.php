@@ -7,6 +7,7 @@ use App\Models\Admin\Accommodation;
 use App\Models\Admin\AccommodationBlock;
 use App\Models\Admin\AccommodationRoom;
 use App\Models\Admin\AssignedRoomEpisode;
+use App\Models\Admin\Event;
 use App\Models\Admin\EventVenue;
 use App\Models\Admin\OnlinePayment;
 use App\Models\BatchLog;
@@ -276,8 +277,20 @@ class AccommodationService
                 return $block;
             });
 
+            $residence->capacity = $residence->blocks->sum('capacity');
+            $residence->occupied = $residence->blocks->sum('occupied');
+            $residence->vacant = $residence->blocks->sum('vacant');
+
             return $residence;
         });
+
+        $data['overall'] = (object) [
+            'capacity' => $data['residences']->sum('capacity'),
+            'occupied' => $data['residences']->sum('occupied'),
+            'vacant' => $data['residences']->sum('vacant'),
+        ];
+        $data['event'] = Event::find($eventId);
+        $data['venue'] = EventVenue::find($venueId);
 
         return view('admin.accommodation.occupancy_report', $data);
     }

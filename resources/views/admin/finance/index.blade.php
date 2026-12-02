@@ -37,7 +37,24 @@
 
                             <x-notify-error :messages="$errors->all()" />
 
+                            {{-- Status tabs, each with how many registrants it holds --}}
+                            <ul class="nav nav-pills flex-wrap gap-1 mb-3" role="tablist">
+                                @foreach(\App\Services\Admin\FinanceService::STATUS_FILTERS as $key => $label)
+                                    <li class="nav-item">
+                                        <a class="nav-link py-1 px-3 {{ $status === $key ? 'active' : '' }}"
+                                           href="{{ route('payments', array_filter(['status' => $key === 'all' ? null : $key, 'search' => $search])) }}"
+                                           @if($status === $key) aria-current="page" @endif>
+                                            {{ $label }}
+                                            <span class="badge rounded-pill {{ $status === $key ? 'bg-light text-primary' : 'bg-secondary' }} ms-1">{{ $status_counts[$key] }}</span>
+                                        </a>
+                                    </li>
+                                @endforeach
+                            </ul>
+
                             <form method="GET" action="{{ route('payments') }}" class="row g-2 mb-3">
+                                @if($status !== 'all')
+                                    <input type="hidden" name="status" value="{{ $status }}">
+                                @endif
                                 <div class="col-auto">
                                     <input
                                         type="text"
@@ -50,12 +67,13 @@
                                 <div class="col-auto">
                                     <button type="submit" class="btn btn-primary">Search</button>
                                     @if($search)
-                                        <a href="{{ route('payments') }}" class="btn btn-outline-secondary">Clear</a>
+                                        <a href="{{ route('payments', array_filter(['status' => $status === 'all' ? null : $status])) }}" class="btn btn-outline-secondary">Clear</a>
                                     @endif
                                 </div>
                             </form>
 
                             <!-- Table with stripped rows -->
+                            <x-result-count :paginator="$finances" label="registrants" />
                             <table class="table">
                                 <thead>
                                 <tr>

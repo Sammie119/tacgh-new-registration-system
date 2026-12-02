@@ -46,6 +46,7 @@
                                         </div>
                                     </form>
 
+                                    <x-result-count :paginator="$individuals" label="individuals" />
                                     <table class="table">
                                         <thead>
                                         <tr>
@@ -94,6 +95,7 @@
                                         </div>
                                     </form>
 
+                                    <x-result-count :paginator="$batches" label="batches" />
                                     <table class="table">
                                         <thead>
                                         <tr>
@@ -143,6 +145,7 @@
                                         </div>
                                     </form>
 
+                                    <x-result-count :paginator="$members" label="batch members" />
                                     <table class="table">
                                         <thead>
                                         <tr>

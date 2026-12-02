@@ -25,6 +25,7 @@
                         <div class="card-body">
                             <h5 class="card-title">Batches</h5>
 
+                            <x-result-count :paginator="$batches" label="batches" />
                             <table class="table">
                                 <thead>
                                 <tr>

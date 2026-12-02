@@ -12,40 +12,103 @@ use Illuminate\Support\Facades\DB;
 
 class FinanceService
 {
-    public function index($id, ?string $search = null)
+    /** Tabs on the Finances page, in display order. */
+    public const STATUS_FILTERS = [
+        'all' => 'All',
+        'unpaid' => 'Not Paid',
+        'partial' => 'Part-paid',
+        'paid' => 'Fully Paid',
+        'approved' => 'Approved',
+    ];
+
+    public function index($id, ?string $search = null, ?string $status = null)
     {
         // One row per confirmed registrant with a fee to pay - including
         // those who have not paid anything yet, so finance can review them
         // and grant clearance. approved is included via MAX() as a summary
         // value: financialClearance() always updates every row for a
         // reg_id together, so they're already uniform whenever this is read.
+        $status = array_key_exists((string) $status, self::STATUS_FILTERS) ? $status : 'all';
+
         $totals = OnlinePayment::where('event_id', $id)
             ->selectRaw('reg_id, SUM(amount_paid) as amount_paid, MAX(approved) as approved')
             ->groupBy('reg_id')
             ->get()
             ->keyBy('reg_id');
 
-        $query = RegistrantStage::whereHas('stage', fn ($q) => $q->where('event_id', $id)->where('total_fee', '>', 0))
+        $query = $this->financeRows($id, $search)
+            ->select('registrants_stage.*')
             ->with('stage:id,stage_id,registration_no,total_fee')
-            ->orderByDesc('id');
+            ->orderByDesc('registrants_stage.id');
 
-        if (! empty($search)) {
-            $query->where(function ($q) use ($search) {
-                $q->where('first_name', 'like', "%{$search}%")
-                    ->orWhere('surname', 'like', "%{$search}%")
-                    ->orWhere('other_names', 'like', "%{$search}%")
-                    ->orWhereHas('stage', fn ($rq) => $rq->where('registration_no', 'like', "%{$search}%"));
-            });
-        }
+        $this->applyStatusFilter($query, $status);
+
+        // Tab counts follow the search, so "Not Paid (3)" matches what the
+        // tab will show.
+        $paid = 'COALESCE(pay.paid_total, 0)';
+        $counts = $this->financeRows($id, $search)->toBase()->selectRaw("
+            COUNT(*) as all_count,
+            SUM(CASE WHEN {$paid} <= 0 THEN 1 ELSE 0 END) as unpaid_count,
+            SUM(CASE WHEN {$paid} > 0 AND {$paid} < registrants.total_fee THEN 1 ELSE 0 END) as partial_count,
+            SUM(CASE WHEN {$paid} >= registrants.total_fee THEN 1 ELSE 0 END) as paid_count,
+            SUM(CASE WHEN COALESCE(pay.approved_max, 0) + 0 = 2 AND {$paid} < registrants.total_fee THEN 1 ELSE 0 END) as approved_count
+        ")->first();
 
         $data['finances'] = $query->paginate(50)->withQueryString();
         $data['totals'] = $totals;
         $data['search'] = $search;
+        $data['status'] = $status;
+        $data['status_counts'] = collect(self::STATUS_FILTERS)->map(fn ($label, $key) => (int) ($counts->{$key.'_count'} ?? 0));
 
         $titleIds = $data['finances']->pluck('title')->flatMap(fn ($t) => title_ids($t))->unique();
         $data['dropdown_names'] = Dropdown::whereIn('id', $titleIds)->pluck('full_name', 'id');
 
         return view('admin.finance.index', $data);
+    }
+
+    /**
+     * Confirmed registrants of the event with a fee to pay, joined to their
+     * payment totals (pay.paid_total, pay.approved_max) and narrowed by the
+     * name / registration-number search.
+     */
+    private function financeRows($eventId, ?string $search)
+    {
+        $payTotals = OnlinePayment::where('event_id', $eventId)
+            ->selectRaw('reg_id, SUM(amount_paid) as paid_total, MAX(approved) as approved_max')
+            ->groupBy('reg_id');
+
+        $query = RegistrantStage::query()
+            ->join('registrants', function ($join) use ($eventId) {
+                $join->on('registrants.stage_id', '=', 'registrants_stage.id')
+                    ->where('registrants.event_id', $eventId)
+                    ->where('registrants.total_fee', '>', 0)
+                    ->whereNull('registrants.deleted_at');
+            })
+            ->leftJoinSub($payTotals, 'pay', 'pay.reg_id', '=', 'registrants_stage.id');
+
+        if (! empty($search)) {
+            $query->where(function ($q) use ($search) {
+                $q->where('registrants_stage.first_name', 'like', "%{$search}%")
+                    ->orWhere('registrants_stage.surname', 'like', "%{$search}%")
+                    ->orWhere('registrants_stage.other_names', 'like', "%{$search}%")
+                    ->orWhere('registrants.registration_no', 'like', "%{$search}%");
+            });
+        }
+
+        return $query;
+    }
+
+    private function applyStatusFilter($query, string $status): void
+    {
+        $paid = 'COALESCE(pay.paid_total, 0)';
+
+        match ($status) {
+            'unpaid' => $query->whereRaw("{$paid} <= 0"),
+            'partial' => $query->whereRaw("{$paid} > 0 AND {$paid} < registrants.total_fee"),
+            'paid' => $query->whereRaw("{$paid} >= registrants.total_fee"),
+            'approved' => $query->whereRaw("COALESCE(pay.approved_max, 0) + 0 = 2 AND {$paid} < registrants.total_fee"),
+            default => null,
+        };
     }
 
     public function outstandingBalances($id, ?string $search = null)

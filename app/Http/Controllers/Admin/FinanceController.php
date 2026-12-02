@@ -17,7 +17,7 @@ class FinanceController extends Controller
 
     public function index(Request $request)
     {
-        return $this->financeService->index(get_logged_in_user_event_id(), $request->get('search'));
+        return $this->financeService->index(get_logged_in_user_event_id(), $request->get('search'), $request->get('status'));
     }
 
     public function outstandingBalances(Request $request)

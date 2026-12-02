@@ -9,21 +9,63 @@
         <i class="bi bi-list toggle-sidebar-btn"></i>
     </div><!-- End Logo -->
 
-    <div class="search-bar">
-        <form class="search-form d-flex align-items-center" method="POST" action="#">
-            <input type="text" name="query" placeholder="Search" title="Enter search keyword">
-            <button type="submit" title="Search"><i class="bi bi-search"></i></button>
-        </form>
-    </div><!-- End Search Bar -->
+    @if($canSearchRegistrants)
+        <div class="search-bar">
+            <form class="search-form d-flex align-items-center" method="GET" action="{{ route('all_registrant') }}">
+                <input type="text" name="search" placeholder="Search registrants by name or reg. no." title="Search registrants" value="{{ request()->routeIs('all_registrant') ? request('search') : '' }}">
+                <button type="submit" title="Search"><i class="bi bi-search"></i></button>
+            </form>
+        </div><!-- End Search Bar -->
+    @endif
 
     <nav class="header-nav ms-auto">
         <ul class="d-flex align-items-center">
 
-            <li class="nav-item d-block d-lg-none">
-                <a class="nav-link nav-icon search-bar-toggle " href="#">
-                    <i class="bi bi-search"></i>
+            @if($canSearchRegistrants)
+                <li class="nav-item d-block d-lg-none">
+                    <a class="nav-link nav-icon search-bar-toggle " href="#">
+                        <i class="bi bi-search"></i>
+                    </a>
+                </li><!-- End Search Icon-->
+            @endif
+
+            {{-- Active event: every page works on this event. --}}
+            <li class="nav-item dropdown pe-2" id="activeEventNav">
+                <a class="nav-link d-flex align-items-center gap-1 {{ $switchableEvents->isNotEmpty() ? 'dropdown-toggle' : '' }}" href="#"
+                   @if($switchableEvents->isNotEmpty()) data-bs-toggle="dropdown" @endif
+                   title="Active event">
+                    <span class="badge rounded-pill {{ $activeEvent ? 'bg-primary' : 'bg-danger' }} d-inline-flex align-items-center gap-1 py-2 px-3">
+                        <i class="bi bi-calendar-event"></i>
+                        <span class="text-truncate" style="max-width: 32vw">
+                            {{ $activeEvent->name ?? 'No event selected' }}@if($activeVenue)<span class="d-none d-md-inline"> · {{ $activeVenue->name }}</span>@endif
+                        </span>
+                    </span>
                 </a>
-            </li><!-- End Search Icon-->
+                @if($switchableEvents->isNotEmpty())
+                    <ul class="dropdown-menu dropdown-menu-end dropdown-menu-arrow">
+                        <li class="dropdown-header">Switch active event</li>
+                        @foreach($switchableEvents as $event)
+                            <li>
+                                @if($activeEvent && (int) $event->id === (int) $activeEvent->id)
+                                    <span class="dropdown-item d-flex align-items-center active">
+                                        <i class="bi bi-check2-circle"></i><span>{{ $event->name }}</span>
+                                    </span>
+                                @else
+                                    <form method="POST" action="{{ route('event.switch') }}">
+                                        @csrf
+                                        <input type="hidden" name="event_id" value="{{ $event->id }}">
+                                        <button type="submit" class="dropdown-item d-flex align-items-center">
+                                            <i class="bi bi-arrow-repeat"></i><span>{{ $event->name }}</span>
+                                        </button>
+                                    </form>
+                                @endif
+                            </li>
+                        @endforeach
+                        <li><hr class="dropdown-divider"></li>
+                        <li><a class="dropdown-item d-flex align-items-center" href="{{ route('events') }}"><i class="bi bi-gear"></i><span>Manage events</span></a></li>
+                    </ul>
+                @endif
+            </li><!-- End Active Event -->
 
             <li class="nav-item dropdown pe-3">
 
