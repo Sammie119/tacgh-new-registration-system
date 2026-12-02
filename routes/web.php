@@ -35,6 +35,7 @@ Route::controller(RegistrantController::class)->group(function () {
 
     Route::post('/registrant_login', 'registrationLogin')->name('registrant_login')->middleware('throttle:registrant-login');
     Route::get('/registrant_page', 'individualLogin')->name('registrant_page');
+    Route::get('/registrant/slip', 'slip')->name('registrant.slip');
     Route::get('/registrant_page_batch', 'batchLogin')->name('registrant_page_batch');
 
     Route::post('/make_payment', 'registrantMakePayment')->name('make_payment')->middleware('throttle:registrant-forms');

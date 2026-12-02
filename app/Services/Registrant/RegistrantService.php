@@ -13,6 +13,7 @@ use App\Models\Admin\AccommodationRoom;
 use App\Models\Admin\Country;
 use App\Models\Admin\Dropdown;
 use App\Models\Admin\Event;
+use App\Models\Admin\EventVenue;
 use App\Models\Admin\OnlinePayment;
 use App\Models\Admin\Promotion;
 use App\Models\BatchLog;
@@ -466,6 +467,8 @@ class RegistrantService
                 }
             }
 
+            $data['amount_paid'] = (float) $data['payments']->sum('amount_paid');
+
             return view('registrant.individual', $data);
         }
 
@@ -520,10 +523,95 @@ class RegistrantService
                 }
             }
 
+            $data += $this->batchOverview($data['batch']);
+
             return view('registrant.batch', $data);
         }
 
         return redirect(route('registrant_login', absolute: false))->with('error', 'Login Unsuccessful!!!. Try again.');
+    }
+
+    /** Printable registration slip for a confirmed individual registrant. */
+    public function registrationSlip($stageId)
+    {
+        $stage = RegistrantStage::find($stageId);
+        $registrant = Registrant::where('stage_id', $stageId)->first();
+
+        if (! $stage || ! $registrant) {
+            return redirect(route('registrant_page', absolute: false))->with('error', 'Your slip is available once your registration is confirmed.');
+        }
+
+        $event = get_event($registrant->event_id);
+        $paid = (float) OnlinePayment::where('reg_id', $stageId)->actualPayments()->sum('amount_paid');
+
+        return view('registrant.slip', [
+            'stage' => $stage,
+            'registrant' => $registrant,
+            'event' => $event,
+            'venue' => $event?->venue_id ? EventVenue::find($event->venue_id) : null,
+            'name' => event_registrant_name($stageId),
+            'room' => $registrant->room_no ? get_room_number($registrant->room_no) : null,
+            'paid' => $paid,
+            'balance' => max((float) $registrant->total_fee - $paid, 0),
+        ]);
+    }
+
+    /**
+     * Everything the batch page shows per member, loaded with a fixed
+     * number of queries however large the batch is (the view used to run
+     * several queries per row), plus the totals for the summary cards.
+     */
+    private function batchOverview($batch): array
+    {
+        $ids = $batch->pluck('id');
+
+        $confirmed = Registrant::whereIn('stage_id', $ids)->get()->keyBy('stage_id');
+        $paid = OnlinePayment::whereIn('reg_id', $ids)->actualPayments()
+            ->selectRaw('reg_id, SUM(amount_paid) as paid')
+            ->groupBy('reg_id')
+            ->pluck('paid', 'reg_id');
+
+        $lookupIds = $batch->pluck('title')->flatMap(fn ($t) => title_ids($t))
+            ->merge($batch->pluck('gender'))
+            ->filter()
+            ->unique();
+        $lookupNames = Dropdown::whereIn('id', $lookupIds)->pluck('full_name', 'id');
+
+        $roomIds = $confirmed->pluck('room_no')->filter()->unique();
+        $roomNames = AccommodationRoom::whereIn('accommodation_rooms.id', $roomIds)
+            ->join('accommodations', 'accommodations.id', '=', 'accommodation_rooms.residence_id')
+            ->join('accommodation_blocks', 'accommodation_blocks.id', '=', 'accommodation_rooms.block_id')
+            ->selectRaw("accommodation_rooms.id, CONCAT(accommodation_rooms.prefix, accommodation_rooms.room_no, accommodation_rooms.suffix, ' in ', accommodations.name, ', ', accommodation_blocks.name) as room_name")
+            ->pluck('room_name', 'accommodation_rooms.id');
+
+        $members = $batch->map(function ($stage) use ($confirmed, $paid, $lookupNames, $roomNames) {
+            $registrant = $confirmed[$stage->id] ?? null;
+            $fee = (float) ($registrant->total_fee ?? 0);
+            $amountPaid = (float) ($paid[$stage->id] ?? 0);
+
+            return (object) [
+                'stage' => $stage,
+                'registrant' => $registrant,
+                'name' => strtoupper(trim(title_names($stage->title, $lookupNames).' '.$stage->first_name.' '.$stage->other_names.' '.$stage->surname)),
+                'gender' => $lookupNames[$stage->gender] ?? null,
+                'room' => $registrant && $registrant->room_no ? ($roomNames[$registrant->room_no] ?? null) : null,
+                'fee' => $fee,
+                'paid' => $amountPaid,
+                'balance' => max($fee - $amountPaid, 0),
+                'fully_paid' => $registrant && $amountPaid >= $fee,
+            ];
+        });
+
+        return [
+            'members' => $members,
+            'summary' => (object) [
+                'members' => $members->count(),
+                'confirmed' => $members->filter(fn ($m) => $m->registrant)->count(),
+                'total_fee' => $members->sum('fee'),
+                'paid' => $members->sum('paid'),
+                'balance' => max($members->sum('fee') - $members->sum('paid'), 0),
+            ],
+        ];
     }
 
     public function batchRegistrationConfirm($id)

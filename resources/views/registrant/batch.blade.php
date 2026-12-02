@@ -3,138 +3,184 @@
 @section('content')
     <main class="" style="margin-top: 80px">
         <div class="container-fluid">
-            <h3>Batch Registration Process</h3>
+            <h3 class="mb-3">Batch Registration</h3>
 
             <x-notify-error :messages="$errors->all()" />
             <x-notify-error :messages="Session::get('success')" :type="1"/>
             <x-notify-error :messages="Session::get('error')" :type="2"/>
 
-            <table class="table datatable">
-                <thead>
-                    <tr>
-                        <th class="no-sort">#</th>
-                        <th>Name</th>
-                        <th>Reg. #</th>
-                        <th>gender</th>
-                        <th>date_of_birth</th>
-                        <th>phone_number</th>
-                        <th>token</th>
-                        <th>confirmed</th>
-                        <th>fees</th>
-                        <th>Amount Paid</th>
-                        <th>Amount</th>
-                        <th>Room</th>
-                        <th class="no-sort">Action</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <form id="batchPaymentForm" action="{{ route('batch_payment') }}" method="post">
-                        @csrf
-                        <?php $total_fee = 0; $total_amount_paid = 0; ?>
-                        @forelse($batch as $key => $registrant)
-                            @php
-                                $confirmed_registrant = \App\Models\Registrant::where('stage_id', $registrant->id)->first();
-                                $amount_paid = \App\Models\Admin\OnlinePayment::where('reg_id', $registrant->id)->sum('amount_paid');
-                                $total_fee += $confirmed_registrant->total_fee ?? 0;
-                                $total_amount_paid += $amount_paid ?? 0;
-                            @endphp
-
-                            <tr class="registrant_{{ $registrant->id }}">
-                                <td style="width: 50px">{{ ++$key }}</td>
-                                <td>{{ event_registrant_name($registrant->id)  }}</td>
-                                <td>{{ $confirmed_registrant->registration_no ?? 'NULL' }}</td>
-                                <td>{{ get_dropdown_name($registrant->gender) }}</td>
-                                <td>{{ $registrant->date_of_birth }}</td>
-                                <td>{{ $registrant->phone_number }}</td>
-                                <td>{{ $registrant->token }}</td>
-                                <td>{{ $registrant->confirmed }}</td>
-                                <td>{{ number_format($confirmed_registrant->total_fee ?? 0, 2) }}</td>
-                                <td>{{ number_format($amount_paid, 2) }}</td>
-                                <td width="110px">
-                                    <input type="hidden" name="reg[{{ $key }}][registrant_id]" value="{{ $registrant->id }}">
-                                    <input type="number" class="form-control amount"
-                                       value="{{ number_format(($confirmed_registrant->total_fee ?? 0) - $amount_paid, 2, '.', '') }}"
-                                       @if($amount_paid >= ($confirmed_registrant->total_fee ?? 0)) readonly @endif
-                                       step="0.01"
-                                       min="0"
-                                       required
-                                       name="reg[{{ $key }}][amount_paid]"
-                                    >
-                                </td>
-                                <td>{{ get_room_number($confirmed_registrant->room_no ?? 0) }}</td>
-                                @if(!$confirmed_registrant || $amount_paid < $confirmed_registrant->total_fee)
-                                    <td style="width: 90px">
-                                        <x-button
-                                            type='button'
-                                            class="btn-icon btn-primary btn-sm"
-                                            icon="bi bi-pencil-square"
-                                            name=""
-                                            data-bs-toggle="modal"
-                                            data-bs-target="#confirmation"
-                                            title="Edit"
-                                            data-bs-url="/registrant/batch/confirmation/{{ $registrant->id }}"
-                                        />
-                                        <x-button
-                                            type='button'
-                                            class="btn-icon btn-danger btn-sm"
-                                            icon="bi bi-trash-fill"
-                                            name=""
-                                            title="Delete"
-                                            onclick="deleteFunction(
-                                                {{ $registrant->id }},
-                                                'registrant',
-                                                '/remove_registrant_from_batch/{{ $registrant->id }}',
-                                                'refresh'
-                                            )"
-                                        />
-                                    </td>
-                                @else
-                                    <td></td>
-                                    <td></td>
-                                @endif
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="50">No Data Found</td>
-                            </tr>
-                        @endforelse
-                        <tr>
-                            <th colspan="8">TOTAL</th>
-                            <th>{{ number_format($total_fee, 2) }}</th>
-                            <th>{{ number_format($total_amount_paid, 2) }}</th>
-                            @if($total_amount_paid >= $total_fee)
-                                <td></td>
-                                <td></td>
-                                <td></td>
+            {{-- At-a-glance summary for the batch leader --}}
+            <div class="row g-3 mb-3">
+                <div class="col-6 col-lg-3">
+                    <div class="card h-100 mb-0">
+                        <div class="card-body pt-3">
+                            <div class="small text-muted"><i class="bi bi-people-fill me-1"></i>Members</div>
+                            <div class="fs-2 fw-bold">{{ $summary->members }}</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="card h-100 mb-0">
+                        <div class="card-body pt-3">
+                            <div class="small text-muted"><i class="bi bi-person-check-fill me-1"></i>Confirmed</div>
+                            <div class="fs-2 fw-bold">{{ $summary->confirmed }} <span class="fs-6 text-muted fw-normal">of {{ $summary->members }}</span></div>
+                            @if($summary->members > $summary->confirmed)
+                                <div class="small text-warning-emphasis">{{ $summary->members - $summary->confirmed }} still to confirm</div>
                             @else
-                                <td width="110px" colspan="2">
-                                    <input type="hidden" name="total_fee_to_pay" value="{{ $total_fee }}">
-                                    <input type="hidden" name="batch_id" value="{{ $get_data->id }}">
-                                    <input type="hidden" name="batch" value="batch">
-                                    <input type="number" class="form-control"
-                                           value="{{ number_format($total_fee - $total_amount_paid, 2, '.', '') }}"
-                                           step="0.01"
-                                           min="0"
-                                           required
-                                           name="total_amount_paid"
-                                           id="total"
-                                    >
-                                </td>
-                                <td><button id="batchPaymentSubmitBtn" class="btn btn-primary">Pay</button></td>
+                                <div class="small text-success">Everyone confirmed</div>
                             @endif
+                        </div>
+                    </div>
+                </div>
+                <div class="col-12 col-lg-6">
+                    <x-payment-summary :total="$summary->total_fee" :paid="$summary->paid" title="Batch Payment" class="h-100 mb-0">
+                        <div class="row g-2 align-items-end">
+                            <input type="hidden" name="total_fee_to_pay" value="{{ $summary->total_fee }}" form="batchPaymentForm">
+                            <input type="hidden" name="batch_id" value="{{ $get_data->id }}" form="batchPaymentForm">
+                            <input type="hidden" name="batch" value="batch" form="batchPaymentForm">
+                            <div class="col-sm-7">
+                                <label for="total" class="form-label small text-muted mb-1">Total to pay now (GHS)</label>
+                                <input type="number" class="form-control form-control-lg"
+                                       value="{{ number_format($summary->balance, 2, '.', '') }}"
+                                       step="0.01" min="0" required
+                                       name="total_amount_paid" id="total" form="batchPaymentForm">
+                            </div>
+                            <div class="col-sm-5">
+                                <button id="batchPaymentSubmitBtn" class="btn btn-primary btn-lg w-100" form="batchPaymentForm">
+                                    <i class="bi bi-credit-card"></i> Pay now
+                                </button>
+                            </div>
+                            <div class="col-12 small text-muted">Set each member's amount in the "Pay now" column below and this total updates to match.</div>
+                        </div>
+                    </x-payment-summary>
+                </div>
+            </div>
 
-                        </tr>
-                    </form>
-                </tbody>
-            </table>
-            <!-- End Table with stripped rows -->
+            <form id="batchPaymentForm" action="{{ route('batch_payment') }}" method="post">
+                @csrf
+                <div class="card">
+                    <div class="card-body pt-3">
+                        <div class="table-responsive">
+                            <table class="table align-middle">
+                                <thead>
+                                    <tr>
+                                        <th class="d-none d-sm-table-cell">#</th>
+                                        <th>Name</th>
+                                        <th class="d-none d-md-table-cell">Gender</th>
+                                        <th class="d-none d-lg-table-cell">Date of Birth</th>
+                                        <th class="d-none d-lg-table-cell">Phone</th>
+                                        <th class="d-none d-sm-table-cell">Token</th>
+                                        <th>Status</th>
+                                        <th class="text-end d-none d-sm-table-cell">Fee</th>
+                                        <th class="text-end">Paid</th>
+                                        <th style="min-width: 120px">Pay now</th>
+                                        <th class="d-none d-md-table-cell">Room</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @forelse($members as $member)
+                                        @php $registrant = $member->stage; $key = $loop->iteration; @endphp
+                                        <tr class="registrant_{{ $registrant->id }}">
+                                            <td class="d-none d-sm-table-cell">{{ $key }}</td>
+                                            <td>
+                                                <div class="fw-semibold">{{ $member->name }}</div>
+                                                <div class="small text-muted">{{ $member->registrant->registration_no ?? 'Not registered yet' }}</div>
+                                                <div class="small d-sm-none">Token: <code>{{ $registrant->token }}</code> · Fee {{ number_format($member->fee, 2) }}</div>
+                                            </td>
+                                            <td class="d-none d-md-table-cell">{{ $member->gender }}</td>
+                                            <td class="d-none d-lg-table-cell">{{ $registrant->date_of_birth }}</td>
+                                            <td class="d-none d-lg-table-cell">{{ $registrant->phone_number }}</td>
+                                            <td class="d-none d-sm-table-cell"><code>{{ $registrant->token }}</code></td>
+                                            <td>
+                                                @if($member->registrant)
+                                                    <span class="badge bg-success">Confirmed</span>
+                                                @else
+                                                    <span class="badge bg-warning text-dark">Needs confirming</span>
+                                                @endif
+                                            </td>
+                                            <td class="text-end d-none d-sm-table-cell">{{ number_format($member->fee, 2) }}</td>
+                                            <td class="text-end">
+                                                {{ number_format($member->paid, 2) }}
+                                                @if($member->fully_paid)
+                                                    <i class="bi bi-check-circle-fill text-success" title="Paid in full"></i>
+                                                @endif
+                                            </td>
+                                            <td>
+                                                <input type="hidden" name="reg[{{ $key }}][registrant_id]" value="{{ $registrant->id }}">
+                                                <input type="number" class="form-control form-control-sm amount"
+                                                       value="{{ number_format($member->balance, 2, '.', '') }}"
+                                                       @if($member->paid >= $member->fee) readonly @endif
+                                                       step="0.01"
+                                                       min="0"
+                                                       required
+                                                       name="reg[{{ $key }}][amount_paid]"
+                                                       aria-label="Amount to pay for {{ $member->name }}"
+                                                >
+                                            </td>
+                                            <td class="d-none d-md-table-cell small">{{ $member->room ?? '—' }}</td>
+                                            <td class="text-nowrap">
+                                                @if(! $member->fully_paid)
+                                                    <x-button
+                                                        type='button'
+                                                        class="btn-icon btn-primary btn-sm"
+                                                        icon="bi bi-pencil-square"
+                                                        name=""
+                                                        data-bs-toggle="modal"
+                                                        data-bs-target="#confirmation"
+                                                        title="{{ $member->registrant ? 'Edit' : 'Confirm' }}"
+                                                        data-bs-url="/registrant/batch/confirmation/{{ $registrant->id }}"
+                                                    />
+                                                    <x-button
+                                                        type='button'
+                                                        class="btn-icon btn-danger btn-sm"
+                                                        icon="bi bi-trash-fill"
+                                                        name=""
+                                                        title="Delete"
+                                                        onclick="deleteFunction(
+                                                            {{ $registrant->id }},
+                                                            'registrant',
+                                                            '/remove_registrant_from_batch/{{ $registrant->id }}',
+                                                            'refresh'
+                                                        )"
+                                                    />
+                                                @endif
+                                            </td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="12" class="text-muted">No members in this batch yet.</td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                                <tfoot>
+                                    <tr class="fw-bold">
+                                        <th class="d-none d-sm-table-cell"></th>
+                                        <th>TOTAL</th>
+                                        <th class="d-none d-md-table-cell"></th>
+                                        <th class="d-none d-lg-table-cell"></th>
+                                        <th class="d-none d-lg-table-cell"></th>
+                                        <th class="d-none d-sm-table-cell"></th>
+                                        <th></th>
+                                        <th class="text-end d-none d-sm-table-cell">{{ number_format($summary->total_fee, 2) }}</th>
+                                        <th class="text-end">{{ number_format($summary->paid, 2) }}</th>
+                                        <th></th>
+                                        <th class="d-none d-md-table-cell"></th>
+                                        <th></th>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </form>
         </div>
 
     </main>
 
     <!-- Modal -->
     <div class="modal fade" id="confirmation" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="staticBackdropLabel" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl"> {{--modal-fullscreen--}}
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl modal-fullscreen-md-down">
             <div class="modal-content">
                 <div class="modal-header">
                     <h1 class="modal-title fs-5" id="staticBackdropLabel">Registrant Confirmation</h1>

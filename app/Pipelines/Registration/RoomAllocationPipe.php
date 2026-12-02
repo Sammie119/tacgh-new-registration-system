@@ -148,7 +148,8 @@ class RoomAllocationPipe
                 if ($outcome === 'assigned') {
                     $reg_name = event_registrant_name($registrant['id']);
                     $roomName = get_room_number($candidate->id);
-                    $msg = "$reg_name , you have been assigned to room $roomName";
+                    $msg = "$reg_name , you have been assigned to room $roomName"
+                        ."\nLog in to view and print your registration slip: ".route('registrant_login');
 
                     WhatsappNotificationJob::dispatch($registrant['whatsapp_number'], $msg, $registrant['id']);
 

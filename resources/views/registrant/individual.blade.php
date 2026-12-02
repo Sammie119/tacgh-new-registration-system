@@ -56,7 +56,7 @@
                                                 />
                                             </div>
 
-                                            <div class="col-3">
+                                            <div class="col-12 col-md-3">
                                                 <x-input-select
                                                     :options="$gender"
                                                     :selected="$registrant->gender"
@@ -75,7 +75,7 @@
                                                     value="{{ $registrant->date_of_birth }}"
                                                 />
                                             </div>
-                                            <div class="col-3">
+                                            <div class="col-12 col-md-3">
                                                 <x-input-select
                                                     :options="$marital_status"
                                                     :selected="$registrant->marital_status"
@@ -85,7 +85,7 @@
                                                     label="Marital Status"
                                                 />
                                             </div>
-                                            <div class="col-3">
+                                            <div class="col-12 col-md-3">
                                                 <x-input-select
                                                     :options="$nations"
                                                     :selected="$registrant->nationality_id"
@@ -308,7 +308,32 @@
                     </div>
                 </section>
             @else
-                <h3>Individual Registration Confirmed</h3>
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                    <h3 class="mb-0">Individual Registration Confirmed</h3>
+                    <a href="{{ route('registrant.slip') }}" target="_blank" class="btn btn-outline-primary rounded-pill">
+                        <i class="bi bi-printer"></i> Registration slip
+                    </a>
+                </div>
+
+                <x-payment-summary :total="$confirmed_registrant->total_fee" :paid="$amount_paid" title="Your Payment">
+                    <form id="makePaymentForm" action="{{ route('make_payment') }}" method="POST" class="row g-2 align-items-end">
+                        @csrf
+                        <input type="hidden" name="stage_id" value="{{ $registrant->id }}">
+                        <div class="col-sm-7">
+                            <label for="payAmount" class="form-label small text-muted mb-1">Amount to pay now (GHS)</label>
+                            <input type="number" id="payAmount" name="total_fee"
+                                   value="{{ number_format(max($confirmed_registrant->total_fee - $amount_paid, 0), 2, '.', '') }}"
+                                   step="0.01" min="0.01" required
+                                   class="form-control form-control-lg"/>
+                        </div>
+                        <div class="col-sm-5">
+                            <button id="makePaymentSubmitBtn" class="btn btn-primary btn-lg w-100">
+                                <i class="bi bi-credit-card"></i> Pay now
+                            </button>
+                        </div>
+                    </form>
+                </x-payment-summary>
+
                 <section class="section">
                     <div class="row">
                         <div class="col-lg-6">
@@ -566,8 +591,9 @@
 
                             <div class="card">
                                 <div class="card-body">
-                                    <h5 class="card-title">Payment Information</h5>
+                                    <h5 class="card-title">Payment History</h5>
 
+                                    <div class="table-responsive">
                                     <table class="table">
                                         <thead>
                                             <tr>
@@ -578,9 +604,6 @@
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            @php
-                                                $total = 0;
-                                            @endphp
                                             @forelse($payments as $key => $payment)
                                                 <tr>
                                                     <th scope="row">{{ ++$key }}</th>
@@ -588,34 +611,21 @@
                                                     <td>{{ number_format($payment->amount_paid, 2) }}</td>
                                                     <td>{{ $payment->date_paid }}</td>
                                                 </tr>
-                                                @php
-                                                    $total += $payment->amount_paid;
-                                                @endphp
                                             @empty
                                                 <tr>
-                                                    <td colspan="6">No Data Found</td>
+                                                    <td colspan="4" class="text-muted">No payments yet.</td>
                                                 </tr>
                                             @endforelse
                                         </tbody>
                                         <tfoot>
                                             <tr>
                                                 <th colspan="2">Total</th>
-                                                <th>{{ number_format($total, 2) }}</th>
+                                                <th>{{ number_format($amount_paid, 2) }}</th>
                                                 <th></th>
                                             </tr>
-                                            @if($confirmed_registrant->total_fee > $total)
-                                                <form id="makePaymentForm" action="{{ route('make_payment') }}" method="POST">
-                                                    @csrf
-                                                    <input type="hidden" name="stage_id" value="{{ $registrant->id }}">
-                                                    <tr>
-                                                        <th colspan="2">Pay Remainder</th>
-                                                        <th><input type="number" name="total_fee" value="{{ number_format($confirmed_registrant->total_fee - $total, 2) }}" class="form-control"/></th>
-                                                        <th><button id="makePaymentSubmitBtn" class="btn btn-primary">Pay</button></th>
-                                                    </tr>
-                                                </form>
-                                            @endif
                                         </tfoot>
                                     </table>
+                                    </div>
                                 </div>
                             </div>
 

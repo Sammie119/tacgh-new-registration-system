@@ -1,8 +1,17 @@
 @props(['options'=> [], 'selected' => 0, 'type' => 0, 'values' => [], 'required' => false, 'name', 'label', 'get_name' =>''])
+@php
+    $errorBag = $errors ?? new \Illuminate\Support\ViewErrorBag;
+    $fieldError = $errorBag->first($name);
+    // After a failed submit, keep the option the person picked.
+    $oldValue = request()->hasSession() ? request()->old($name) : null;
+    if ($oldValue !== null && ! is_array($oldValue)) {
+        $selected = $oldValue;
+    }
+@endphp
 <div class="form-floating form-floating-custom">
 
     <select
-        {!! $attributes->merge(['class'=>'form-control']) !!}
+        {!! $attributes->merge(['class' => 'form-control'.($fieldError ? ' is-invalid' : '')]) !!}
         {{ $required ? 'required' : '' }}
         id="{{ $name }}"
         name="{{ $name }}"
@@ -25,5 +34,8 @@
         @endif
     </select>
     <label for="{{ $name }}">{{ $label }} <span style="color: red">{{ $required ? '*' : '' }}</span></label>
+    @if($fieldError)
+        <div class="invalid-feedback">{{ $fieldError }}</div>
+    @endif
 </div>
 

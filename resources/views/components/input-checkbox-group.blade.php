@@ -1,6 +1,10 @@
 @props(['options' => [], 'selected' => [], 'required' => false, 'name', 'label'])
 @php
-    $selectedValues = array_map('strval', (array) $selected);
+    $errorBag = $errors ?? new \Illuminate\Support\ViewErrorBag;
+    $fieldError = $errorBag->first($name) ?: $errorBag->first($name.'.*');
+    // After a failed submit, keep the boxes the person ticked.
+    $oldValue = request()->hasSession() ? request()->old($name) : null;
+    $selectedValues = array_map('strval', (array) ($oldValue ?? $selected));
 @endphp
 @once
     <style>
@@ -45,7 +49,7 @@
 <div id="{{ $name }}_group" {!! $attributes->merge(['class' => 'cbs']) !!}>
     <div class="position-relative dropdown">
         <div
-            class="form-control cbs-control"
+            class="form-control cbs-control{{ $fieldError ? ' is-invalid' : '' }}"
             id="{{ $name }}_control"
             role="button"
             tabindex="0"
@@ -64,6 +68,9 @@
             </div>
         </div>
         <input type="text" class="cbs-proxy" tabindex="-1" aria-hidden="true" {{ $required ? 'required' : '' }}>
+        @if($fieldError)
+            <div class="invalid-feedback d-block">{{ $fieldError }}</div>
+        @endif
         {{-- Bootstrap 5.1 finds the menu as a sibling of the toggle. --}}
         <div class="dropdown-menu w-100 cbs-menu" role="listbox" aria-multiselectable="true">
             @foreach ($options as $option)

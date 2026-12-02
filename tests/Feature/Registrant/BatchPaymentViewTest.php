@@ -127,7 +127,7 @@ class BatchPaymentViewTest extends TestCase
         $response = $this->withSession(['registrant' => $batchLog])->get(route('registrant_page_batch'));
 
         $response->assertOk();
-        $response->assertSeeInOrder(['Amount Paid', '42.50']);
+        $response->assertSeeInOrder(['Paid</th>', '42.50'], false);
     }
 
     public function test_the_pay_button_still_shows_when_an_earlier_registrant_is_unpaid_even_if_the_last_one_is_fully_paid(): void

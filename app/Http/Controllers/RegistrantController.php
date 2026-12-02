@@ -112,6 +112,17 @@ class RegistrantController extends Controller
         return $this->registrant->individualLogin($request->all());
     }
 
+    public function slip()
+    {
+        $session = session('registrant');
+
+        if (! $session instanceof RegistrantStage) {
+            return redirect(route('registrant_login', absolute: false))->with('error', 'Please log in to view your registration slip.');
+        }
+
+        return $this->registrant->registrationSlip($session->id);
+    }
+
     public function registrantMakePayment(Request $request)
     {
         $request->validate([
