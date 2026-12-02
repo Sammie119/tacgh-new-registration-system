@@ -70,6 +70,11 @@
                                         <a href="{{ route('payments', array_filter(['status' => $status === 'all' ? null : $status])) }}" class="btn btn-outline-secondary">Clear</a>
                                     @endif
                                 </div>
+                                <div class="col-auto ms-auto">
+                                    <a href="{{ route('payments.export', array_filter(['status' => $status === 'all' ? null : $status, 'search' => $search])) }}" class="btn btn-outline-success">
+                                        <i class="bi bi-file-earmark-excel"></i> Export to Excel
+                                    </a>
+                                </div>
                             </form>
 
                             <!-- Table with stripped rows -->

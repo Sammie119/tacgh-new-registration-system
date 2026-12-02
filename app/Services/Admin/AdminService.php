@@ -9,6 +9,7 @@ use App\Models\Admin\Download;
 use App\Models\Admin\Event;
 use App\Models\Admin\OnlinePayment;
 use App\Models\FinancialEpisode;
+use App\Models\Registrant;
 use App\Models\RegistrantStage;
 
 class AdminService
@@ -32,6 +33,17 @@ class AdminService
             'event_id' => get_logged_in_user_event_id(),
             'entry_type' => 'Income',
         ])->sum('amount');
+
+        // Charts: registrations per day, money collected vs expected, bed fill.
+        $eventId = get_logged_in_user_event_id();
+        $data['registrations_per_day'] = RegistrantStage::where('event_id', $eventId)
+            ->selectRaw('DATE(created_at) as day, COUNT(*) as total')
+            ->groupByRaw('DATE(created_at)')
+            ->orderBy('day')
+            ->pluck('total', 'day');
+        $data['fees_expected'] = (float) Registrant::where('event_id', $eventId)->sum('total_fee');
+        $data['fees_collected'] = (float) OnlinePayment::where('event_id', $eventId)->actualPayments()->sum('amount_paid');
+        $data['beds_in_use'] = AssignedRoomEpisode::where(['event_id' => $eventId, 'active_flag' => 1])->count();
 
         return view('admin.dashboard', $data);
     }

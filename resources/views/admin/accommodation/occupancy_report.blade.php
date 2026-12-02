@@ -32,7 +32,12 @@
                                         <i class="bi bi-geo-alt"></i> {{ $venue->name ?? 'Venue' }}@if($venue?->location), {{ $venue->location }}@endif
                                     </div>
                                 </div>
-                                <span class="badge {{ $overallColour }} {{ $overallColour === 'bg-warning' ? 'text-dark' : '' }} fs-6 px-3 py-2">{{ $overallPercent }}% full</span>
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="badge {{ $overallColour }} {{ $overallColour === 'bg-warning' ? 'text-dark' : '' }} fs-6 px-3 py-2">{{ $overallPercent }}% full</span>
+                                    <a href="{{ route('occupancy_report.export') }}" class="btn btn-sm btn-outline-success">
+                                        <i class="bi bi-file-earmark-excel"></i> Export to Excel
+                                    </a>
+                                </div>
                             </div>
 
                             <div class="row g-3 mt-1 text-center">

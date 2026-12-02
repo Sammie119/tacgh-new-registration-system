@@ -2,6 +2,7 @@
 
 namespace App\Services\Admin;
 
+use App\Exports\RowsExport;
 use App\Models\Admin\Dropdown;
 use App\Models\Admin\OnlinePayment;
 use App\Models\FinancialEpisode;
@@ -9,6 +10,7 @@ use App\Models\Registrant;
 use App\Models\RegistrantStage;
 use GuzzleHttp\Client;
 use Illuminate\Support\Facades\DB;
+use Maatwebsite\Excel\Facades\Excel;
 
 class FinanceService
 {
@@ -64,6 +66,46 @@ class FinanceService
         $data['dropdown_names'] = Dropdown::whereIn('id', $titleIds)->pluck('full_name', 'id');
 
         return view('admin.finance.index', $data);
+    }
+
+    /** "Export to Excel" on Finances - the rows of the current tab and search. */
+    public function export($id, ?string $search = null, ?string $status = null)
+    {
+        $status = array_key_exists((string) $status, self::STATUS_FILTERS) ? $status : 'all';
+
+        $query = $this->financeRows($id, $search)
+            ->select('registrants_stage.*', 'registrants.registration_no', 'registrants.total_fee')
+            ->selectRaw('COALESCE(pay.paid_total, 0) as paid_total, COALESCE(pay.approved_max, 0) as approved_max')
+            ->orderByDesc('registrants_stage.id');
+        $this->applyStatusFilter($query, $status);
+        $rows = $query->get();
+
+        $titleIds = $rows->pluck('title')->flatMap(fn ($t) => title_ids($t))->unique();
+        $titles = Dropdown::whereIn('id', $titleIds)->pluck('full_name', 'id');
+
+        $data = $rows->map(function ($row) use ($titles) {
+            $fee = (float) $row->total_fee;
+            $paid = (float) $row->paid_total;
+
+            return [
+                $row->registration_no,
+                strtoupper(trim(title_names($row->title, $titles).' '.$row->first_name.' '.$row->other_names.' '.$row->surname)),
+                $row->phone_number,
+                $row->email,
+                $fee,
+                $paid,
+                max($fee - $paid, 0),
+                $paid >= $fee ? 'Fully Paid' : ($paid > 0 ? 'Part-paid' : 'Not Paid'),
+                (int) $row->approved_max === 2 ? 'Yes' : 'No',
+            ];
+        })->all();
+
+        $suffix = $status === 'all' ? '' : '-'.str_replace(' ', '-', strtolower(self::STATUS_FILTERS[$status]));
+
+        return Excel::download(
+            new RowsExport(['Reg. No.', 'Name', 'Phone', 'Email', 'Total Fee (GHS)', 'Paid (GHS)', 'Balance (GHS)', 'Status', 'Finance Approved'], $data),
+            'finances'.$suffix.'-'.now()->format('Y-m-d').'.xlsx'
+        );
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace App\Services\Registrant;
 
 use App\Exports\RegistrationStageExport;
+use App\Exports\RowsExport;
 use App\Helpers\PayStackPayment;
 use App\Helpers\Utils;
 use App\Http\Traits\SMSNotify;
@@ -38,21 +39,7 @@ class RegistrantService
 
     public function index($event_id, ?string $search = null)
     {
-        $query = RegistrantStage::with('stage')
-            ->where(['event_id' => $event_id, 'confirmed' => 'Yes'])
-            ->orderBy('id', 'desc');
-
-        if (! empty($search)) {
-            $query->where(function ($q) use ($search) {
-                $q->where('first_name', 'like', "%{$search}%")
-                    ->orWhere('surname', 'like', "%{$search}%")
-                    ->orWhere('other_names', 'like', "%{$search}%")
-                    ->orWhere('phone_number', 'like', "%{$search}%")
-                    ->orWhereHas('stage', function ($sq) use ($search) {
-                        $sq->where('registration_no', 'like', "%{$search}%");
-                    });
-            });
-        }
+        $query = $this->registrantListQuery($event_id, $search);
 
         $data['registrants'] = $query->paginate(50)->withQueryString();
         $data['search'] = $search;
@@ -74,6 +61,64 @@ class RegistrantService
             ->pluck('room_name', 'accommodation_rooms.id');
 
         return view('admin.registrant.index', $data);
+    }
+
+    /** Confirmed registrants of the event, newest first, narrowed by the search. */
+    private function registrantListQuery($event_id, ?string $search)
+    {
+        $query = RegistrantStage::with('stage')
+            ->where(['event_id' => $event_id, 'confirmed' => 'Yes'])
+            ->orderBy('id', 'desc');
+
+        if (! empty($search)) {
+            $query->where(function ($q) use ($search) {
+                $q->where('first_name', 'like', "%{$search}%")
+                    ->orWhere('surname', 'like', "%{$search}%")
+                    ->orWhere('other_names', 'like', "%{$search}%")
+                    ->orWhere('phone_number', 'like', "%{$search}%")
+                    ->orWhereHas('stage', function ($sq) use ($search) {
+                        $sq->where('registration_no', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        return $query;
+    }
+
+    /** "Export to Excel" on All Registrants - same rows as the page, current search included. */
+    public function exportRegistrants($event_id, ?string $search = null)
+    {
+        $stages = $this->registrantListQuery($event_id, $search)->get();
+
+        $lookupIds = $stages->pluck('title')->flatMap(fn ($t) => title_ids($t))
+            ->merge($stages->pluck('gender'))
+            ->filter()
+            ->unique();
+        $names = Dropdown::whereIn('id', $lookupIds)->pluck('full_name', 'id');
+        $roomIds = $stages->pluck('stage.room_no')->filter()->unique();
+        $rooms = AccommodationRoom::whereIn('accommodation_rooms.id', $roomIds)
+            ->join('accommodations', 'accommodations.id', '=', 'accommodation_rooms.residence_id')
+            ->join('accommodation_blocks', 'accommodation_blocks.id', '=', 'accommodation_rooms.block_id')
+            ->selectRaw("accommodation_rooms.id, CONCAT(accommodation_rooms.prefix, accommodation_rooms.room_no, accommodation_rooms.suffix, ' in ', accommodations.name, ', ', accommodation_blocks.name) as room_name")
+            ->pluck('room_name', 'accommodation_rooms.id');
+
+        $rows = $stages->map(fn ($stage) => [
+            $stage->stage->registration_no ?? '',
+            strtoupper(trim(title_names($stage->title, $names).' '.$stage->first_name.' '.$stage->other_names.' '.$stage->surname)),
+            $names[$stage->gender] ?? '',
+            $stage->date_of_birth,
+            $stage->phone_number,
+            $stage->email,
+            $stage->token,
+            (float) ($stage->stage->total_fee ?? 0),
+            $rooms[$stage->stage->room_no ?? 0] ?? '',
+            $stage->stage->check_in ?? '',
+        ])->all();
+
+        return Excel::download(
+            new RowsExport(['Reg. No.', 'Name', 'Gender', 'Date of Birth', 'Phone', 'Email', 'Token', 'Total Fee (GHS)', 'Room', 'Check-in'], $rows),
+            'registrants-'.now()->format('Y-m-d').'.xlsx'
+        );
     }
 
     public function register()

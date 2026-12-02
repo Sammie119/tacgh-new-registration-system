@@ -2,6 +2,7 @@
 
 namespace App\Services\Admin;
 
+use App\Exports\RowsExport;
 use App\Helpers\Utils;
 use App\Models\Admin\Accommodation;
 use App\Models\Admin\AccommodationBlock;
@@ -14,6 +15,7 @@ use App\Models\BatchLog;
 use App\Models\Registrant;
 use App\Models\RegistrantStage;
 use App\Pipelines\Registration\RoomAllocationPipe;
+use Maatwebsite\Excel\Facades\Excel;
 
 class AccommodationService
 {
@@ -237,6 +239,32 @@ class AccommodationService
 
     public function occupancyReport($venueId, $eventId)
     {
+        return view('admin.accommodation.occupancy_report', $this->occupancyData($venueId, $eventId));
+    }
+
+    /** "Export to Excel" on the Occupancy report - one row per block plus residence totals. */
+    public function exportOccupancy($venueId, $eventId)
+    {
+        $data = $this->occupancyData($venueId, $eventId);
+        $percent = fn ($occupied, $capacity) => $capacity > 0 ? round($occupied / $capacity * 100) : 0;
+
+        $rows = [];
+        foreach ($data['residences'] as $residence) {
+            foreach ($residence->blocks as $block) {
+                $rows[] = [$residence->name, $block->name, $block->capacity, $block->occupied, $block->vacant, $percent($block->occupied, $block->capacity)];
+            }
+            $rows[] = [$residence->name, 'TOTAL', $residence->capacity, $residence->occupied, $residence->vacant, $percent($residence->occupied, $residence->capacity)];
+        }
+        $rows[] = ['ALL RESIDENCES', '', $data['overall']->capacity, $data['overall']->occupied, $data['overall']->vacant, $percent($data['overall']->occupied, $data['overall']->capacity)];
+
+        return Excel::download(
+            new RowsExport(['Residence', 'Block', 'Capacity', 'Occupied', 'Vacant', '% Full'], $rows),
+            'occupancy-'.now()->format('Y-m-d').'.xlsx'
+        );
+    }
+
+    private function occupancyData($venueId, $eventId): array
+    {
         $residences = Accommodation::where('venue_id', $venueId)->orderBy('name')->get(['id', 'name']);
 
         $blocks = AccommodationBlock::whereIn('residence_id', $residences->pluck('id'))
@@ -292,7 +320,7 @@ class AccommodationService
         $data['event'] = Event::find($eventId);
         $data['venue'] = EventVenue::find($venueId);
 
-        return view('admin.accommodation.occupancy_report', $data);
+        return $data;
     }
 
     public function batchRoomAllocationIndex($eventId)

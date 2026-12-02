@@ -20,6 +20,11 @@ class FinanceController extends Controller
         return $this->financeService->index(get_logged_in_user_event_id(), $request->get('search'), $request->get('status'));
     }
 
+    public function export(Request $request)
+    {
+        return $this->financeService->export(get_logged_in_user_event_id(), $request->get('search'), $request->get('status'));
+    }
+
     public function outstandingBalances(Request $request)
     {
         return $this->financeService->outstandingBalances(get_logged_in_user_event_id(), $request->get('search'));

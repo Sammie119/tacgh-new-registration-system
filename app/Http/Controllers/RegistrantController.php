@@ -28,6 +28,11 @@ class RegistrantController extends Controller
         return $this->registrant->index(get_logged_in_user_event_id(), $request->get('search'));
     }
 
+    public function export(Request $request)
+    {
+        return $this->registrant->exportRegistrants(get_logged_in_user_event_id(), $request->get('search'));
+    }
+
     /**
      * Display a listing of the resource.
      */

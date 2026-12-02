@@ -78,6 +78,7 @@ Route::middleware('auth')->group(function () {
         Route::group(['middleware' => ['role:'.RolesEnum::SYSTEMADMIN->value.'|'.RolesEnum::ROOMALLOCATOR->value.'|'.RolesEnum::SUPERADMIN->value]], function () {
             Route::controller(RegistrantController::class)->group(function () {
                 Route::get('/all_registrant', 'index')->name('all_registrant');
+                Route::get('/all_registrant/export', 'export')->name('all_registrant.export');
             });
 
             Route::controller(AccommodationController::class)->group(function () {
@@ -87,6 +88,7 @@ Route::middleware('auth')->group(function () {
 
                 Route::get('allocate_room', 'allocateRoomsSingle')->name('allocate_room');
                 Route::get('occupancy_report', 'occupancyReport')->name('occupancy_report');
+                Route::get('occupancy_report/export', 'exportOccupancyReport')->name('occupancy_report.export');
                 Route::get('batch_room_allocation', 'batchRoomAllocationIndex')->name('batch_room_allocation');
                 Route::post('batch_room_allocation', 'assignRoomsForBatch')->name('batch_room_allocation.assign');
             });
@@ -142,6 +144,7 @@ Route::middleware('auth')->group(function () {
         Route::group(['middleware' => ['role:'.RolesEnum::SYSTEMADMIN->value.'|'.RolesEnum::FINANCE->value.'|'.RolesEnum::SUPERADMIN->value]], function () {
             Route::controller(FinanceController::class)->group(function () {
                 Route::get('/payments', 'index')->name('payments');
+                Route::get('/payments/export', 'export')->name('payments.export');
                 Route::get('/outstanding_balances', 'outstandingBalances')->name('outstanding_balances');
                 Route::post('/financial_clearance', 'financialClearance')->name('financial_clearance');
                 Route::get('/financial_entries', 'financialEntryIndex')->name('financial_entries');

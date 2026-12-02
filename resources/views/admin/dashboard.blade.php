@@ -214,6 +214,94 @@
                             </div>
                         </div>
                     </div>
+                    {{-- Registrations per day --}}
+                    <div class="row">
+                        <div class="col-12">
+                            <div class="card">
+                                <div class="card-body">
+                                    <h5 class="card-title">Registrations <span>| per day</span></h5>
+                                    @if($registrations_per_day->isEmpty())
+                                        <p class="text-muted">No registrations yet for this event.</p>
+                                    @else
+                                        <div id="registrationsPerDayChart" data-days='@json($registrations_per_day->keys())' data-totals='@json($registrations_per_day->values())'></div>
+                                    @endif
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- Money collected vs expected --}}
+                        <div class="col-md-6">
+                            <div class="card">
+                                <div class="card-body">
+                                    <h5 class="card-title">Fees <span>| collected vs expected</span></h5>
+                                    @php $collectedPercent = $fees_expected > 0 ? min(100, round($fees_collected / $fees_expected * 100)) : 0; @endphp
+                                    <div id="feesChart" data-collected="{{ $fees_collected }}" data-outstanding="{{ max($fees_expected - $fees_collected, 0) }}"></div>
+                                    <div class="text-center small text-muted">
+                                        GHS {{ number_format($fees_collected, 2) }} of GHS {{ number_format($fees_expected, 2) }} collected ({{ $collectedPercent }}%)
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- Bed occupancy gauge --}}
+                        <div class="col-md-6">
+                            <div class="card">
+                                <div class="card-body">
+                                    <h5 class="card-title">Beds <span>| occupied</span></h5>
+                                    @php $bedPercent = $total_beds > 0 ? min(100, round($beds_in_use / $total_beds * 100)) : 0; @endphp
+                                    <div id="bedsChart" data-percent="{{ $bedPercent }}"></div>
+                                    <div class="text-center small text-muted">
+                                        {{ number_format($beds_in_use) }} of {{ number_format($total_beds) }} beds in use
+                                        · <a href="{{ route('occupancy_report') }}">Occupancy report</a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <script>
+                        document.addEventListener("DOMContentLoaded", () => {
+                            const perDay = document.querySelector('#registrationsPerDayChart');
+                            if (perDay) {
+                                new ApexCharts(perDay, {
+                                    // Bars, not a smoothed line: days with no sign-ups simply have no bar.
+                                    chart: { type: 'bar', height: 260, toolbar: { show: false }, zoom: { enabled: false } },
+                                    series: [{ name: 'Registrations', data: JSON.parse(perDay.dataset.totals) }],
+                                    xaxis: { type: 'datetime', categories: JSON.parse(perDay.dataset.days) },
+                                    yaxis: { labels: { formatter: v => Math.round(v) } },
+                                    plotOptions: { bar: { columnWidth: '60%', borderRadius: 3 } },
+                                    dataLabels: { enabled: false },
+                                    colors: ['#4154f1'],
+                                    tooltip: { x: { format: 'dd MMM yyyy' } },
+                                }).render();
+                            }
+
+                            const fees = document.querySelector('#feesChart');
+                            if (fees) {
+                                new ApexCharts(fees, {
+                                    chart: { type: 'donut', height: 240 },
+                                    series: [Number(fees.dataset.collected), Number(fees.dataset.outstanding)],
+                                    labels: ['Collected', 'Outstanding'],
+                                    colors: ['#2eca6a', '#ff771d'],
+                                    legend: { position: 'bottom' },
+                                    dataLabels: { enabled: false },
+                                    tooltip: { y: { formatter: v => 'GHS ' + Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) } },
+                                }).render();
+                            }
+
+                            const beds = document.querySelector('#bedsChart');
+                            if (beds) {
+                                const percent = Number(beds.dataset.percent);
+                                new ApexCharts(beds, {
+                                    chart: { type: 'radialBar', height: 240 },
+                                    series: [percent],
+                                    labels: ['Beds in use'],
+                                    colors: [percent > 90 ? '#dc3545' : (percent >= 70 ? '#ffc107' : '#2eca6a')],
+                                    plotOptions: { radialBar: { hollow: { size: '60%' }, dataLabels: { value: { formatter: v => Math.round(v) + '%' } } } },
+                                }).render();
+                            }
+                        });
+                    </script>
                 </div><!-- End Left side columns -->
 
                 <!-- Right side columns -->

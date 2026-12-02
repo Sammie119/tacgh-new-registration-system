@@ -35,6 +35,11 @@
                                         <a href="{{ route('all_registrant') }}" class="btn btn-outline-secondary">Clear</a>
                                     @endif
                                 </div>
+                                <div class="col-auto ms-auto">
+                                    <a href="{{ route('all_registrant.export', array_filter(['search' => $search])) }}" class="btn btn-outline-success">
+                                        <i class="bi bi-file-earmark-excel"></i> Export to Excel
+                                    </a>
+                                </div>
                             </form>
 
                             <x-result-count :paginator="$registrants" label="registrants" />
