@@ -258,7 +258,7 @@
                                     <div class="card-body">
                                         <h5 class="card-title">Accommodation & Events Fees</h5>
                                         <div class="row g-3">
-                                            <div class="col-md-4">
+                                            <div class="col-md-6">
                                                 <x-input-select
                                                     :options="$accommodation"
                                                     :selected="0"
@@ -268,7 +268,7 @@
                                                     label="Accommodation Fee"
                                                 />
                                             </div>
-                                            <div class="col-md-4">
+                                            <div class="col-md-6">
                                                 <x-input-select
                                                     :options="$registration"
                                                     :selected="0"
@@ -278,18 +278,7 @@
                                                     label="Registration Fee"
                                                 />
                                             </div>
-                                            <div class="col-md-4">
-                                                <x-input-text
-                                                    type="number"
-                                                    name="amount_to_pay"
-                                                    required="true"
-                                                    label="Amount to Pay"
-                                                    value=""
-                                                    step="0.01"
-                                                    min="0"
-                                                />
-                                            </div>
-
+                                            <input type="hidden" value="0" name="amount_to_pay">
                                         </div>
                                     </div>
                                 </div>

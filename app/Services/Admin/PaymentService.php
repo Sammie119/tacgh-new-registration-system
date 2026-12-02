@@ -35,7 +35,7 @@ class PaymentService
             'email' => $reg['email'],
             'amount' => ceil($amount * 100),
             'reference' => 'APOSA-'.$year.'-'.Str::random(16),
-//            'subaccount' => config('services.paystack.subaccount_code'),
+            'subaccount' => config('services.paystack.subaccount_code'),
             'metadata' => [
                 'name' => $mata_name,
                 'phone' => $reg['phone_number'],
