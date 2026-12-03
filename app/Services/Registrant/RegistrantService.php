@@ -2,6 +2,7 @@
 
 namespace App\Services\Registrant;
 
+use App\Exceptions\PaystackException;
 use App\Exports\RegistrationStageExport;
 use App\Exports\RowsExport;
 use App\Helpers\PayStackPayment;
@@ -296,7 +297,11 @@ class RegistrantService
             ]
         )->thenReturn();
         if ($result['amount'] > 0) {
-            $response = (new PayStackPayment)->initializeTransaction($result);
+            try {
+                $response = (new PayStackPayment)->initializeTransaction($result);
+            } catch (PaystackException) {
+                return back()->with('error', PaystackException::FRIENDLY_MESSAGE);
+            }
 
             return redirect($response['data']['authorization_url']);
         }
@@ -474,7 +479,12 @@ class RegistrantService
 
             if (! empty($reference)) {
 
-                $response = (new PayStackPayment)->verifyTransaction($reference['reference']);
+                try {
+                    $response = (new PayStackPayment)->verifyTransaction($reference['reference']);
+                } catch (PaystackException) {
+                    $response = ['status' => false];
+                    session()->now('error', "We couldn't confirm your payment with Paystack just now. If you paid, it will show here shortly - please check again later.");
+                }
                 if ($response['status'] && $response['data']['status'] === 'success') {
                     $paymentDetails = $response['data'];
 
@@ -528,7 +538,12 @@ class RegistrantService
 
             if (! empty($reference)) {
 
-                $response = (new PayStackPayment)->verifyTransaction($reference['reference']);
+                try {
+                    $response = (new PayStackPayment)->verifyTransaction($reference['reference']);
+                } catch (PaystackException) {
+                    $response = ['status' => false];
+                    session()->now('error', "We couldn't confirm your payment with Paystack just now. If you paid, it will show here shortly - please check again later.");
+                }
                 if ($response['status'] && $response['data']['status'] === 'success') {
                     $paymentDetails = $response['data'];
 
@@ -721,7 +736,11 @@ class RegistrantService
         if ($data['total_amount_paid'] > 0) {
             $result = (new PaymentService)->makePayment($data);
 
-            $response = (new PayStackPayment)->initializeTransaction($result);
+            try {
+                $response = (new PayStackPayment)->initializeTransaction($result);
+            } catch (PaystackException) {
+                return back()->with('error', PaystackException::FRIENDLY_MESSAGE);
+            }
 
             return redirect($response['data']['authorization_url']);
         }

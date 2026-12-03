@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\PaystackException;
 use App\Helpers\PayStackPayment;
 use App\Helpers\Utils;
 use App\Models\BatchLog;
@@ -138,7 +139,11 @@ class RegistrantController extends Controller
 
         $result = $this->paymentService->makePayment($request->all());
 
-        $response = (new PayStackPayment)->initializeTransaction($result);
+        try {
+            $response = (new PayStackPayment)->initializeTransaction($result);
+        } catch (PaystackException) {
+            return back()->with('error', PaystackException::FRIENDLY_MESSAGE);
+        }
 
         return redirect($response['data']['authorization_url']);
     }
