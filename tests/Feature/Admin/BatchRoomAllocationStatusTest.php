@@ -195,7 +195,7 @@ class BatchRoomAllocationStatusTest extends TestCase
 
         $response->assertOk();
         $response->assertSeeInOrder(['PLACED', 'Paid in full', 'Placed', 'Hall'], false);
-        $response->assertSeeInOrder(['OWING', 'Not paid / not cleared', 'Awaiting payment']);
+        $response->assertSeeInOrder(['OWING', 'Not paid – GHS 100.00 due', 'Awaiting payment']);
         $response->assertSeeInOrder(['PENDING', 'Not registered yet', 'Not confirmed']);
         $response->assertSeeInOrder(['DAYTRIPPER', 'No room needed']);
         $response->assertDontSee('Disapproved');
@@ -209,5 +209,31 @@ class BatchRoomAllocationStatusTest extends TestCase
         $this->artisan('rooms:check', ['--event' => $this->event->id])
             ->expectsOutputToContain('Free beds in blocks automatic allocation skips (status not Active): 5')
             ->assertSuccessful();
+    }
+
+    public function test_a_young_child_with_no_fee_shows_as_under_6_with_a_clear_payment_label(): void
+    {
+        // Live case: a 4-year-old registered free (GHS 0) showed "Not paid /
+        // not cleared" and "Awaiting payment".
+        $child = $this->member('Mayeyi', self::FEMALE, now()->subYears(4)->toDateString(), paid: 'none');
+        Registrant::where('stage_id', $child->id)->update(['total_fee' => 0]);
+        $unpaidToddler = $this->member('Kojo', dob: now()->subYears(3)->toDateString(), paid: 'none'); // has a fee, unpaid
+
+        $this->actingAs($this->allocator)->get(route('batch_room_allocation'))
+            ->assertViewHas('status_counts', fn ($counts) => ($counts[7]['under_6'] ?? 0) === 2 && ! isset($counts[7]['awaiting_payment']));
+
+        $this->actingAs($this->allocator)->get('/execute_form/view/batch_registrants/7')
+            ->assertSeeInOrder(['MAYEYI', 'age 4', 'No fee – needs finance clearance', 'Under 6 (with parent)'])
+            ->assertSeeInOrder(['KOJO', 'age 3', 'Not paid – GHS 100.00 due', 'Under 6 (with parent)'])
+            ->assertDontSee('Awaiting payment');
+    }
+
+    public function test_a_part_payment_shows_what_is_still_due(): void
+    {
+        $part = $this->member('Esi', self::FEMALE, paid: 'none');
+        OnlinePayment::create(['reg_id' => $part->id, 'event_id' => $this->event->id, 'amount_paid' => 40, 'amount_to_pay' => 100]);
+
+        $this->actingAs($this->allocator)->get('/execute_form/view/batch_registrants/7')
+            ->assertSeeInOrder(['ESI', 'Part-paid – GHS 60.00 due', 'Awaiting payment']);
     }
 }

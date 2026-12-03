@@ -478,15 +478,19 @@ class AccommodationService
             $age = $ages[$stage->id] ?? null;
             $paidUp = $record && Utils::isEligibleForRoomAllocation($record->total_fee, $amountPaid, $approved);
 
+            // Age before payment: children under 6 are never placed
+            // automatically (they stay with a parent), so that's their room
+            // status whatever they've paid - the Payment column still shows it.
             $status = match (true) {
                 ! $record => 'unconfirmed',
                 (bool) $roomId => 'placed',
                 (int) ($stage->need_accommodation ?? 1) !== 1 => 'no_room_needed',
-                ! $paidUp => 'awaiting_payment',
                 $age === null => 'no_age',
                 (int) $age < 6 => 'under_6',
+                ! $paidUp => 'awaiting_payment',
                 default => 'eligible',
             };
+            $fee = (float) ($record->total_fee ?? 0);
 
             return (object) [
                 'stage' => $stage,
@@ -494,8 +498,11 @@ class AccommodationService
                 'room_id' => $roomId,
                 'gender' => (int) $stage->gender === 3 ? 'M' : 'F',
                 'age' => $age,
-                'fully_paid' => $record && (float) $record->total_fee > 0 && $amountPaid >= (float) $record->total_fee,
+                'fully_paid' => $record && $fee > 0 && $amountPaid >= $fee,
                 'cleared' => $approved === 2,
+                'fee' => $fee,
+                'paid' => $amountPaid,
+                'balance' => max($fee - $amountPaid, 0),
                 'status' => $status,
             ];
         });

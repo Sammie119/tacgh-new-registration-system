@@ -36,15 +36,22 @@
                             @if($member->age !== null) · age {{ $member->age }} @endif
                         </div>
                     </td>
-                    <td class="small">
+                    <td class="small" data-payment>
                         @if(! $member->record)
                             —
                         @elseif($member->fully_paid)
                             Paid in full
                         @elseif($member->cleared)
                             Cleared by finance
+                            @if($member->balance > 0)
+                                <div class="text-muted">GHS {{ number_format($member->balance, 2) }} due</div>
+                            @endif
+                        @elseif($member->fee <= 0)
+                            No fee – needs finance clearance
+                        @elseif($member->paid > 0)
+                            Part-paid – GHS {{ number_format($member->balance, 2) }} due
                         @else
-                            Not paid / not cleared
+                            Not paid – GHS {{ number_format($member->balance, 2) }} due
                         @endif
                     </td>
                     <td><span class="badge {{ $badges[$member->status] ?? 'bg-secondary' }}">{{ $labels[$member->status] ?? $member->status }}</span></td>
