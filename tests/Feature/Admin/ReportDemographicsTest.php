@@ -260,6 +260,10 @@ class ReportDemographicsTest extends TestCase
 
     public function test_demographics_report_handles_an_empty_date_of_birth_without_error(): void
     {
+        if (\Illuminate\Support\Facades\DB::getDriverName() === 'mysql') {
+            $this->markTestSkipped('MySQL strict mode (as on the live server) cannot store an empty date at all.');
+        }
+
         // date_of_birth is NOT NULL at the DB level, so an empty string
         // (not null) is the realistic "missing" case to guard against.
         $user = $this->reportUser();

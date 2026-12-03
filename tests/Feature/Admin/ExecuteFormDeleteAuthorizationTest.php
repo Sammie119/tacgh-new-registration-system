@@ -60,8 +60,8 @@ class ExecuteFormDeleteAuthorizationTest extends TestCase
     {
         $lowPrivilegeUser = $this->userWithRole(RolesEnum::ROOMALLOCATOR);
         $entry = \App\Models\FinancialEpisode::create([
-            'transaction_id' => 'TX1', 'event_id' => 1, 'entry_type' => 'Income',
-            'transaction_type' => 'Registration', 'transaction_date' => now()->toDateString(),
+            'transaction_id' => 9002, 'event_id' => 1, 'entry_type' => 'Income',
+            'transaction_type' => 1, 'transaction_date' => now()->toDateString(),
             'amount' => 100, 'description' => 'Test', 'active_flag' => 1,
             'created_by' => 1, 'updated_by' => 1,
         ]);

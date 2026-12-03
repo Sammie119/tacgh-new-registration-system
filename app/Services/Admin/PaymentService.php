@@ -16,7 +16,7 @@ class PaymentService
         if (isset($data['batch'])) {
             $reg = BatchLog::find($data['batch_id']);
             $owed = $this->batchOutstandingBalance($data['batch_id']);
-            $mata_name = "Batch Payment";
+            $mata_name = 'Batch Payment';
         } else {
             $reg = RegistrantStage::find($data['stage_id']);
             $owed = $this->registrantOutstandingBalance($data['stage_id']);

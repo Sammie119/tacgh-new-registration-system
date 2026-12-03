@@ -226,7 +226,8 @@ class RoomAllocationFixesTest extends TestCase
 
         $this->assertSame($to->id, (int) $kwame->fresh()->room_no);
         $this->assertSame($to->id, (int) AssignedRoomEpisode::where(['registrant_id' => $kwame->id, 'active_flag' => 1])->value('room_id'));
-        $this->assertSame(['from_room_id' => $from->id, 'room_id' => $to->id], collect(Activity::where('log_name', 'rooms')->latest('id')->first()->properties)->only(['from_room_id', 'room_id'])->all());
+        // assertEquals: MySQL's JSON column reorders keys.
+        $this->assertEquals(['from_room_id' => $from->id, 'room_id' => $to->id], collect(Activity::where('log_name', 'rooms')->latest('id')->first()->properties)->only(['from_room_id', 'room_id'])->all());
     }
 
     // ---- Room page ----

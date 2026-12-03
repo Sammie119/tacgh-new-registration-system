@@ -15,13 +15,16 @@ class IdorAuthorizationTest extends TestCase
 {
     use RefreshDatabase;
 
+    private int $titleId;
+
     protected function setUp(): void
     {
         parent::setUp();
 
-        // Title is validated against the lookups table (code 22); a fresh
-        // database gives this row id 1, matching the fixtures below.
-        Dropdown::create(['lookup_code_id' => 22, 'full_name' => 'Mr.', 'active_flag' => 1, 'created_by' => 1, 'updated_by' => 1]);
+        // Title is validated against the lookups table (code 22). Use the
+        // row's real id: on MySQL ids keep counting across tests, so it
+        // isn't always 1.
+        $this->titleId = Dropdown::create(['lookup_code_id' => 22, 'full_name' => 'Mr.', 'active_flag' => 1, 'created_by' => 1, 'updated_by' => 1])->id;
     }
 
     private function createEvent(): Event
@@ -51,7 +54,7 @@ class IdorAuthorizationTest extends TestCase
     private function createStage(Event $event, string $token, int $batchNo = 0): RegistrantStage
     {
         return RegistrantStage::create([
-            'title' => 1, 'first_name' => 'Ama', 'surname' => 'Mensah', 'gender' => 1,
+            'title' => $this->titleId, 'first_name' => 'Ama', 'surname' => 'Mensah', 'gender' => 1,
             'date_of_birth' => '1990-01-01', 'marital_status' => 1, 'nationality_id' => 1,
             'phone_number' => '+233541234567', 'email' => 'ama@example.com', 'address' => 'Address',
             'position_held' => 1, 'profession' => 1, 'residence_country_id' => 1,

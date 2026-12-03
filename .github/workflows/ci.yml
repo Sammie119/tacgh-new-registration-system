@@ -9,15 +9,40 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
+    # Run the suite on SQLite (fast) and on MySQL, which is what production
+    # uses - MySQL's strict mode (ONLY_FULL_GROUP_BY) and NULL handling catch
+    # bugs SQLite lets through.
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, mysql]
+
+    name: tests (${{ matrix.database }})
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+          MYSQL_DATABASE: testing
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # PHP 8.2 = production. Don't raise this until the server is upgraded.
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
-          extensions: mbstring, pdo_sqlite, sqlite3, bcmath, gd, zip
+          extensions: mbstring, pdo_sqlite, sqlite3, pdo_mysql, bcmath, gd, zip
           coverage: none
 
       - name: Copy .env
@@ -30,7 +55,20 @@ jobs:
         run: php artisan key:generate
 
       - name: Run Pint (code style)
+        if: matrix.database == 'sqlite'
         run: vendor/bin/pint --test
 
-      - name: Run tests
+      - name: Run tests (SQLite)
+        if: matrix.database == 'sqlite'
+        run: php artisan test
+
+      - name: Run tests (MySQL)
+        if: matrix.database == 'mysql'
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: testing
+          DB_USERNAME: root
+          DB_PASSWORD: ''
         run: php artisan test

@@ -261,7 +261,7 @@ class AdminSubPagesSmokeTest extends TestCase
     public function test_edit_financial_entry(): void
     {
         $entry = FinancialEpisode::create([
-            'transaction_id' => 'SWEEP1', 'event_id' => $this->event->id, 'entry_type' => 'Income',
+            'transaction_id' => 9001, 'event_id' => $this->event->id, 'entry_type' => 'Income',
             'transaction_type' => 1, 'transaction_date' => now()->toDateString(),
             'amount' => 100, 'description' => 'Sweep test', 'active_flag' => 1,
             'created_by' => 1, 'updated_by' => 1,

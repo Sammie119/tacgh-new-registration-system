@@ -14,13 +14,16 @@ class RegistrationTest extends TestCase
 {
     use RefreshDatabase;
 
+    private int $titleId;
+
     protected function setUp(): void
     {
         parent::setUp();
 
-        // Title is validated against the lookups table (code 22); a fresh
-        // database gives this row id 1, matching the fixtures below.
-        Dropdown::create(['lookup_code_id' => 22, 'full_name' => 'Mr.', 'active_flag' => 1, 'created_by' => 1, 'updated_by' => 1]);
+        // Title is validated against the lookups table (code 22). Use the
+        // row's real id: on MySQL ids keep counting across tests, so it
+        // isn't always 1.
+        $this->titleId = Dropdown::create(['lookup_code_id' => 22, 'full_name' => 'Mr.', 'active_flag' => 1, 'created_by' => 1, 'updated_by' => 1])->id;
     }
 
     private function validPayload(array $overrides = []): array
@@ -28,7 +31,7 @@ class RegistrationTest extends TestCase
         $event = $overrides['event'] ?? $this->createEvent();
 
         return array_merge([
-            'title' => [1],
+            'title' => [$this->titleId],
             'first_name' => 'Ama',
             'surname' => 'Mensah',
             'other_names' => null,

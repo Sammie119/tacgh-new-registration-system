@@ -61,7 +61,7 @@ class FinanceReportsNPlusOneTest extends TestCase
 
         foreach (range(1, 15) as $i) {
             FinancialEpisode::create([
-                'transaction_id' => "TX{$i}", 'event_id' => 1, 'entry_type' => 'Income',
+                'transaction_id' => 1000 + $i, 'event_id' => 1, 'entry_type' => 'Income',
                 'transaction_type' => $type->id, 'transaction_date' => now()->toDateString(),
                 'amount' => 10 + $i, 'description' => "Entry {$i}", 'active_flag' => 1,
                 'created_by' => 1, 'updated_by' => 1,
@@ -87,14 +87,14 @@ class FinanceReportsNPlusOneTest extends TestCase
             $this->createOnlinePayment($i, "ReportPayer{$i}");
 
             FinancialEpisode::create([
-                'transaction_id' => "TXI{$i}", 'event_id' => 1, 'entry_type' => 'Income',
+                'transaction_id' => 2000 + $i, 'event_id' => 1, 'entry_type' => 'Income',
                 'transaction_type' => $type->id, 'transaction_date' => now()->toDateString(),
                 'amount' => 10, 'description' => 'Income', 'active_flag' => 1,
                 'created_by' => 1, 'updated_by' => 1,
             ]);
 
             FinancialEpisode::create([
-                'transaction_id' => "TXE{$i}", 'event_id' => 1, 'entry_type' => 'Expense',
+                'transaction_id' => 3000 + $i, 'event_id' => 1, 'entry_type' => 'Expense',
                 'transaction_type' => $type->id, 'transaction_date' => now()->toDateString(),
                 'amount' => 5, 'description' => 'Expense', 'active_flag' => 1,
                 'created_by' => 1, 'updated_by' => 1,
@@ -132,7 +132,7 @@ class FinanceReportsNPlusOneTest extends TestCase
         $type = Dropdown::create(['lookup_code_id' => 23, 'full_name' => 'Merchandise', 'active_flag' => 1, 'created_by' => 1, 'updated_by' => 1]);
         $this->createOnlinePayment(1, 'PrintPayer');
         FinancialEpisode::create([
-            'transaction_id' => 'TXP1', 'event_id' => 1, 'entry_type' => 'Income',
+            'transaction_id' => 9003, 'event_id' => 1, 'entry_type' => 'Income',
             'transaction_type' => $type->id, 'transaction_date' => now()->toDateString(),
             'amount' => 15, 'description' => 'Print income', 'active_flag' => 1,
             'created_by' => 1, 'updated_by' => 1,
