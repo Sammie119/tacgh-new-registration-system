@@ -52,7 +52,7 @@
                 type="multi"
                 icon="bi bi-cash-coin"
                 id="finance-nav"
-                :routes_array="['payments', 'financial_entries', 'financial_report', 'outstanding_balances', 'payment_attempts']"
+                :routes_array="['payments', 'financial_entries', 'financial_report', 'outstanding_balances', 'payment_attempts', 'paystack_reconciliation']"
             >
                 <x-menu-item route="payments" title="Online Payment" />
 
@@ -63,6 +63,8 @@
                 <x-menu-item route="outstanding_balances" title="Outstanding Balances" />
 
                 <x-menu-item route="payment_attempts" title="Payment Attempts" />
+
+                <x-menu-item route="paystack_reconciliation" title="Paystack Reconciliation" />
 
             </x-menu-main>
         @endif
