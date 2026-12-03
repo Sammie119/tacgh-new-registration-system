@@ -59,11 +59,12 @@ class PaystackReconciliationService
         $notRecorded = $eventTx->filter(fn ($tx) => ! $byToken->has((string) $tx['id']))->values()
             ->map(fn ($tx) => $this->txRow($tx, $attempts->get($tx['reference'])));
 
-        // 2. Recorded, not found on Paystack (excluding logged manual corrections).
+        // 2. Recorded, not found on Paystack (excluding cash and logged manual corrections).
         $corrections = Activity::where('description', 'Online payment correction recorded')
             ->where('subject_type', OnlinePayment::class)->pluck('subject_id');
         $paystackIds = $paystack->keys()->map(fn ($id) => (string) $id);
-        $notOnPaystack = $recorded->filter(fn ($p) => ! $paystackIds->contains((string) $p->payment_token) && ! $corrections->contains($p->id))->values();
+        $notOnPaystack = $recorded->filter(fn ($p) => $p->payment_mode !== CashPaymentService::MODE
+            && ! $paystackIds->contains((string) $p->payment_token) && ! $corrections->contains($p->id))->values();
 
         // 3. Amount differs: Paystack's amount vs what we recorded for that transaction.
         $amountDiffers = $eventTx->filter(function ($tx) use ($byToken) {

@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\AccommodationRoomController;
 use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\AssignedRoomEpisodeController;
 use App\Http\Controllers\Admin\AttendanceController;
+use App\Http\Controllers\Admin\CashPaymentController;
 use App\Http\Controllers\Admin\ChooseEventController;
 use App\Http\Controllers\Admin\DownloadController;
 use App\Http\Controllers\Admin\DropdownController;
@@ -124,6 +125,13 @@ Route::middleware('auth')->group(function () {
                 Route::get('/payments', 'index')->name('payments');
                 Route::get('/payments/export', 'export')->name('payments.export');
                 Route::get('/outstanding_balances', 'outstandingBalances')->name('outstanding_balances');
+            });
+            Route::controller(CashPaymentController::class)->group(function () {
+                Route::get('/cash_payments', 'index')->name('cash_payments');
+                Route::get('/cash_payments/export', 'export')->name('cash_payments.export');
+                Route::post('/cash_payment', 'store')->name('cash_payment');
+                Route::post('/cash_payment/batch', 'storeBatch')->name('cash_payment.batch');
+                Route::post('/cash_payment/{receipt}/void', 'void')->name('cash_payment.void');
             });
             Route::controller(PaymentAttemptController::class)->group(function () {
                 Route::get('/payment_attempts', 'index')->name('payment_attempts');

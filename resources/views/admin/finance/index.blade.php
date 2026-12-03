@@ -17,9 +17,11 @@
 
                     <div class="card">
                         <div class="card-body">
-                            <div class="d-flex justify-content-between align-items-center">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
                                 <h5 class="card-title">Finances</h5>
                                 @if(use_roles_sidebar(RolesEnum::SYSTEMADMIN) || use_roles_sidebar(RolesEnum::FINANCE) || use_roles_sidebar(RolesEnum::SUPERADMIN))
+                                    {{-- Grouped so they sit together on the right --}}
+                                    <div class="d-flex flex-wrap justify-content-end align-items-center gap-2 ms-auto">
                                     <x-button
                                         type="button"
                                         icon="bi bi-plus-lg"
@@ -32,6 +34,19 @@
                                         data-bs-title="Add Online Payment"
                                         data-bs-url="/execute_form/create/online_payment_correction"
                                     />
+                                    <x-button
+                                        type="button"
+                                        icon="bi bi-cash-coin"
+                                        class="btn-success rounded-pill"
+                                        title="Record cash a batch leader paid for their members"
+                                        name="Record batch cash"
+                                        data-bs-size="modal-lg"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#exampleModal"
+                                        data-bs-title="Record batch cash"
+                                        data-bs-url="/execute_form/create/batch_cash_payment"
+                                    />
+                                    </div>
                                 @endif
                             </div>
 
@@ -123,7 +138,21 @@
                                                 </select>
                                             @endif
                                         </td>
-                                        <td style="width: 110px">
+                                        <td style="width: 190px" class="text-nowrap">
+                                            @if($amountPaid < $amountToPay)
+                                                <x-button
+                                                    type='button'
+                                                    class="btn-success btn-sm"
+                                                    icon="bi bi-cash-coin"
+                                                    name="Cash"
+                                                    data-bs-toggle="modal"
+                                                    data-bs-target="#exampleModal"
+                                                    data-bs-title="Record cash payment"
+                                                    data-bs-url="/execute_form/view/cash_payment/{{ $finance->id }}"
+                                                    title="Record a cash payment"
+                                                    style="padding: 6px 10px 6px 10px"
+                                                />
+                                            @endif
                                             <x-button
                                                 type='button'
                                                 class="btn-info btn-sm"

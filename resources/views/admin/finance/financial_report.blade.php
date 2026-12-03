@@ -74,8 +74,13 @@
                                                             <th></th>
                                                         </tr>
                                                         <tr>
-                                                            <th style="padding-left: 20px;">Registration Fees</th>
-                                                            <th style="text-align: right">{{ number_format($online_payments->sum('amount_paid'), 2) }}</th>
+                                                            <th style="padding-left: 20px;">Registration Fees – Online (Paystack)</th>
+                                                            <th style="text-align: right">{{ number_format($online_payments->where('payment_mode', '!=', 'cash')->sum('amount_paid'), 2) }}</th>
+                                                            <th></th>
+                                                        </tr>
+                                                        <tr>
+                                                            <th style="padding-left: 20px;">Registration Fees – Cash</th>
+                                                            <th style="text-align: right">{{ number_format($online_payments->where('payment_mode', 'cash')->sum('amount_paid'), 2) }}</th>
                                                             <th></th>
                                                         </tr>
                                                         @foreach($finance_income_group as $income)
@@ -144,7 +149,7 @@
                                                         @foreach($online_payments as $online)
                                                             @if($online->amount_paid > 0)
                                                                 <tr>
-                                                                    <td style="padding-left: 20px;">Registration - {{ $registrant_names[$online->reg_id] ?? null }}</td>
+                                                                    <td style="padding-left: 20px;">Registration{{ $online->payment_mode === 'cash' ? ' (cash '.$online->payment_token.')' : '' }} - {{ $registrant_names[$online->reg_id] ?? null }}</td>
                                                                     <td style="text-align: right">{{ number_format($online->amount_paid, 2) }}</td>
                                                                     <td></td>
                                                                 </tr>

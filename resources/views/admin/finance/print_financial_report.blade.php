@@ -28,7 +28,7 @@
                 </tr>
                 @foreach($online_payments->where('amount_paid', '>', 0) as $online)
                     <tr>
-                        <td style="padding-left: 20px;">Registration - {{ $registrant_names[$online->reg_id] ?? null }}</td>
+                        <td style="padding-left: 20px;">Registration{{ $online->payment_mode === 'cash' ? ' (cash '.$online->payment_token.')' : '' }} - {{ $registrant_names[$online->reg_id] ?? null }}</td>
                         <td style="text-align: right">{{ number_format($online->amount_paid, 2) }}</td>
                         <td></td>
                     </tr>

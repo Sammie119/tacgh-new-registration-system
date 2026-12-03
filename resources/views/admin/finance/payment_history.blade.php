@@ -16,6 +16,7 @@
                 <th>Date Paid</th>
                 <th>Status</th>
                 <th>Comment</th>
+                <th></th>
             </tr>
             </thead>
             <tbody>
@@ -29,10 +30,20 @@
                     <td>{{ $payment->date_paid }}</td>
                     <td>{{ $member_status }}</td>
                     <td>{{ $payment->comment }}</td>
+                    <td>
+                        @if($payment->payment_mode === 'cash' && $payment->payment_token)
+                            {{-- Cash recorded in error: void the whole receipt (all members on it). --}}
+                            <form method="POST" action="{{ route('cash_payment.void', $payment->payment_token) }}" class="d-flex gap-1">
+                                @csrf
+                                <input type="text" name="reason" class="form-control form-control-sm" placeholder="Reason" required maxlength="200" style="min-width: 110px">
+                                <button type="submit" class="btn btn-sm btn-outline-danger text-nowrap" title="Remove receipt {{ $payment->payment_token }}">Void</button>
+                            </form>
+                        @endif
+                    </td>
                 </tr>
             @empty
                 <tr>
-                    <td colspan="8">No Data Found</td>
+                    <td colspan="9">No Data Found</td>
                 </tr>
             @endforelse
             </tbody>

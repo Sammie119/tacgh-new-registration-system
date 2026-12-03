@@ -24,6 +24,7 @@ class FormCreateService
         'financial_entry' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
         'downloads' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
         'online_payment_correction' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
+        'batch_cash_payment' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
     ];
 
     public static function create($type)
@@ -70,6 +71,11 @@ class FormCreateService
                 $data['registrants'] = DB::table('vw_registration')->where('event_id', get_logged_in_user_event_id())->get();
 
                 return view('admin.finance.online.online_create', $data);
+
+            case 'batch_cash_payment':
+                $data['batches'] = \App\Models\BatchLog::where('event_id', get_logged_in_user_event_id())->orderByDesc('id')->get(['batch_no', 'email', 'phone_number']);
+
+                return view('admin.finance.cash.batch_pick', $data);
 
             default:
                 return 'No Form Selected';

@@ -39,6 +39,9 @@ class FormViewService
         'financial_clearance' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
         'registrant_clearance' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
         'payment_history' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
+        'cash_payment' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
+        'batch_cash_members' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
+        'cash_receipt' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
         'registrant_details' => [RolesEnum::SYSTEMADMIN, RolesEnum::ROOMALLOCATOR, RolesEnum::SUPERADMIN],
         'event_details' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
         'batch_registrants' => [RolesEnum::SYSTEMADMIN, RolesEnum::ROOMALLOCATOR, RolesEnum::SUPERADMIN],
@@ -157,6 +160,37 @@ class FormViewService
                 $data['approved_value'] = self::requestedApprovedValue();
 
                 return view('admin.finance.financial_clearance', $data);
+
+            case 'cash_payment':
+                $eventId = get_logged_in_user_event_id();
+                $stage = RegistrantStage::where(['id' => $id, 'event_id' => $eventId])->first();
+                abort_if(! $stage, 404, 'Registrant not found.');
+                $owed = app(\App\Services\Payments\CashPaymentService::class)->balanceFor($stage, $eventId);
+                abort_if(! $owed['record'], 404, 'Registrant has not confirmed yet.');
+
+                return view('admin.finance.cash.individual', $owed + [
+                    'stage' => $stage,
+                    'name' => trim(preg_replace('/\s+/', ' ', (string) event_registrant_name($stage->id))),
+                ]);
+
+            case 'cash_receipt':
+                return app(\App\Services\Payments\CashPaymentListService::class)->show(get_logged_in_user_event_id(), (string) $id);
+
+            case 'batch_cash_members':
+                $eventId = get_logged_in_user_event_id();
+                $cash = app(\App\Services\Payments\CashPaymentService::class);
+                $members = RegistrantStage::where(['batch_no' => $id, 'event_id' => $eventId])->orderBy('id')->get()
+                    ->map(function ($stage) use ($cash, $eventId) {
+                        $owed = $cash->balanceFor($stage, $eventId);
+
+                        return $owed['record'] ? [
+                            'stage_id' => $stage->id,
+                            'name' => trim(preg_replace('/\s+/', ' ', (string) event_registrant_name($stage->id))),
+                            'reg_no' => $owed['record']->registration_no,
+                        ] + $owed : null;
+                    })->filter()->values();
+
+                return view('admin.finance.cash.batch_members', ['members' => $members]);
 
             case 'payment_history':
                 $eventId = get_logged_in_user_event_id();

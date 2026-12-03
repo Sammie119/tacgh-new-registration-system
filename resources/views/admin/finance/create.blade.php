@@ -1,5 +1,9 @@
 <form method="POST" action="{{ route('financial_entry') }}">
     @csrf
+    <div class="alert alert-warning small py-2">
+        Cash paid by a registrant? Record it with <strong>Finances → Cash</strong> (or <strong>Record batch cash</strong>) instead,
+        so it counts toward their balance. Entering it here as well would count it twice.
+    </div>
     @isset($financial_entry)
         @method('put')
         <input type="hidden" name="id" value="{{ $financial_entry->id }}">

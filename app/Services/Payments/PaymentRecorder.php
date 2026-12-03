@@ -119,7 +119,12 @@ class PaymentRecorder
     /** Same rules as before: place anyone now paid in full or cleared (RoomAllocationPipe decides the rest). */
     private function allocateRooms(array $context): void
     {
-        $stages = isset($context['batch']) ? collect($context['batch']) : collect([$context['registrant']]);
+        $this->allocateRoomsFor(isset($context['batch']) ? collect($context['batch']) : collect([$context['registrant']]));
+    }
+
+    /** Also used after cash payments (CashPaymentService). */
+    public function allocateRoomsFor($stages): void
+    {
 
         foreach ($stages as $stage) {
             $stage = $stage instanceof RegistrantStage ? $stage : RegistrantStage::find($stage['id'] ?? 0);
