@@ -17,3 +17,8 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
     return $request->user();
 });
+
+// Paystack posts every successful charge here (signature-checked).
+Route::post('/paystack/webhook', \App\Http\Controllers\PaystackWebhookController::class)
+    ->withoutMiddleware('throttle:api')
+    ->name('paystack.webhook');

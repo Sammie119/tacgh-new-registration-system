@@ -48,6 +48,8 @@
                 </div>
             @endif
 
+            @include('registrant.partials.pending-payment-notice')
+
             {{-- At-a-glance summary for the batch leader --}}
             <div class="row g-3 mb-3">
                 <div class="col-6 col-lg-3">

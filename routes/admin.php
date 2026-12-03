@@ -16,6 +16,7 @@ use App\Http\Controllers\Admin\EventVenueController;
 use App\Http\Controllers\Admin\FinanceController;
 use App\Http\Controllers\Admin\FormController;
 use App\Http\Controllers\Admin\NotificationLogController;
+use App\Http\Controllers\Admin\PaymentAttemptController;
 use App\Http\Controllers\Admin\PromotionController;
 use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\RegistrantController;
@@ -122,6 +123,13 @@ Route::middleware('auth')->group(function () {
                 Route::get('/payments', 'index')->name('payments');
                 Route::get('/payments/export', 'export')->name('payments.export');
                 Route::get('/outstanding_balances', 'outstandingBalances')->name('outstanding_balances');
+            });
+            Route::controller(PaymentAttemptController::class)->group(function () {
+                Route::get('/payment_attempts', 'index')->name('payment_attempts');
+                Route::get('/payment_attempts/export', 'export')->name('payment_attempts.export');
+                Route::post('/payment_attempts/{attempt}/check', 'check')->name('payment_attempts.check');
+            });
+            Route::controller(FinanceController::class)->group(function () {
                 Route::post('/financial_clearance', 'financialClearance')->name('financial_clearance');
                 Route::get('/financial_entries', 'financialEntryIndex')->name('financial_entries');
                 Route::post('/financial_entry', 'financialEntry')->name('financial_entry');

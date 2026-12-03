@@ -12,9 +12,10 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule): void
     {
-        // No scheduled tasks; notifications are sent synchronously
-        // in-request (see README "Notifications").
-        // $schedule->command('inspire')->hourly();
+        // Follow up Paystack checkouts nobody heard back about (records
+        // missed payments, closes abandoned ones). Needs the server cron:
+        // * * * * * cd /path/to/app && php artisan schedule:run
+        $schedule->command('payments:check-pending')->everyFifteenMinutes()->withoutOverlapping();
     }
 
     /**

@@ -324,6 +324,8 @@
                         ? 'Your registration is confirmed. Pay the balance of GHS '.number_format($balanceDue, 2).' to complete it.'
                         : 'You are fully registered. Print your registration slip and bring it to the registration desk.'" />
 
+                @include('registrant.partials.pending-payment-notice')
+
                 <x-payment-summary :total="$confirmed_registrant->total_fee" :paid="$amount_paid" title="Your Payment">
                     <form id="makePaymentForm" action="{{ route('make_payment') }}" method="POST" class="row g-2 align-items-end">
                         @csrf

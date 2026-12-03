@@ -12,6 +12,7 @@
                 <th>Amount Paid</th>
                 <th>Mode</th>
                 <th>Transaction No.</th>
+                <th>Paystack Ref.</th>
                 <th>Date Paid</th>
                 <th>Status</th>
                 <th>Comment</th>
@@ -24,13 +25,14 @@
                     <td>{{ number_format($payment->amount_paid, 2) }}</td>
                     <td>{{ $payment->payment_mode }}</td>
                     <td>{{ $payment->transaction_no }}</td>
+                    <td><code class="small">{{ $payment->paystack_reference ?? '—' }}</code></td>
                     <td>{{ $payment->date_paid }}</td>
                     <td>{{ $member_status }}</td>
                     <td>{{ $payment->comment }}</td>
                 </tr>
             @empty
                 <tr>
-                    <td colspan="7">No Data Found</td>
+                    <td colspan="8">No Data Found</td>
                 </tr>
             @endforelse
             </tbody>

@@ -6,6 +6,7 @@ use App\Exceptions\PaystackException;
 use App\Helpers\PayStackPayment;
 use App\Helpers\Utils;
 use App\Models\BatchLog;
+use App\Models\PaymentAttempt;
 use App\Models\Registrant;
 use App\Models\RegistrantStage;
 use App\Services\Admin\PaymentService;
@@ -141,7 +142,9 @@ class RegistrantController extends Controller
 
         try {
             $response = (new PayStackPayment)->initializeTransaction($result);
-        } catch (PaystackException) {
+        } catch (PaystackException $e) {
+            PaymentAttempt::markFailed($result['reference'] ?? null, $e->getMessage());
+
             return back()->with('error', PaystackException::FRIENDLY_MESSAGE);
         }
 

@@ -5,6 +5,7 @@ namespace App\Services\Admin;
 use App\Models\Admin\OnlinePayment;
 use App\Models\Admin\Promotion;
 use App\Models\BatchLog;
+use App\Models\PaymentAttempt;
 use App\Models\Registrant;
 use App\Models\RegistrantStage;
 use Illuminate\Support\Str;
@@ -30,11 +31,30 @@ class PaymentService
         $requested = (float) ($data['total_fee'] ?? 0);
         $amount = max(0, min($requested, $owed));
         $year = date('y');
+        $reference = 'APOSA-'.$year.'-'.Str::random(16);
+
+        // Save the checkout as an attempt. It only becomes a payment when
+        // Paystack confirms it (PaymentRecorder); the batch split is kept
+        // here so a webhook can apply it without the leader's session.
+        if ($amount > 0) {
+            PaymentAttempt::create([
+                'reference' => $reference,
+                'event_id' => $reg['event_id'],
+                'stage_id' => isset($data['batch']) ? null : $reg['id'],
+                'batch_log_id' => isset($data['batch']) ? $reg['id'] : null,
+                'amount' => $amount,
+                'allocation' => isset($data['batch']) ? array_values(array_map(fn ($r) => [
+                    'registrant_id' => (int) ($r['registrant_id'] ?? 0),
+                    'amount_paid' => (float) ($r['amount_paid'] ?? 0),
+                ], (array) ($data['reg'] ?? []))) : null,
+                'status' => PaymentAttempt::PENDING,
+            ]);
+        }
 
         return [
             'email' => $reg['email'],
             'amount' => ceil($amount * 100),
-            'reference' => 'APOSA-'.$year.'-'.Str::random(16),
+            'reference' => $reference,
             'subaccount' => config('services.paystack.subaccount_code'),
             'metadata' => [
                 'name' => $mata_name,
@@ -81,7 +101,13 @@ class PaymentService
             ->sum(fn ($stageId) => $this->registrantOutstandingBalance($stageId));
     }
 
-    public function paymentReceipt(array $data, $paymentDetails, $response)
+    /**
+     * Record a payment Paystack has confirmed. $claims is the batch split
+     * ([{registrant_id, amount_paid}]); it comes from the payment attempt,
+     * falling back to the leader's session for checkouts started before
+     * attempts existed.
+     */
+    public function paymentReceipt(array $data, $paymentDetails, $response, ?array $claims = null)
     {
         if (isset($data['batch'])) {
             $remaining = $paymentDetails['amount'] / 100;
@@ -96,7 +122,7 @@ class PaymentService
             // claim that tries to exceed what was actually paid can still
             // never draw down more than the real confirmed total.
             $batchByStageId = collect($data['batch'])->keyBy(fn ($r) => (int) $r['id']);
-            $claims = collect(session('batch_payment')['reg'] ?? []);
+            $claims = collect($claims ?? (session('batch_payment')['reg'] ?? []));
 
             foreach ($claims as $claim) {
                 if ($remaining <= 0) {
@@ -163,6 +189,7 @@ class PaymentService
                 'batch_no' => $data['registrant']['batch_no'],
                 'event_total_fee' => $data['confirmed_registrant']->total_fee,
                 'payment_token' => $paymentDetails['id'],
+                'paystack_reference' => $paymentDetails['reference'] ?? null,
                 'payment_status' => $response['status'],
                 'event_id' => $data['registrant']['event_id'],
             ]);
@@ -184,6 +211,7 @@ class PaymentService
             'batch_no' => $registrantData['batch_no'],
             'event_total_fee' => $confirmed_registrant->total_fee,
             'payment_token' => $paymentDetails['id'],
+            'paystack_reference' => $paymentDetails['reference'] ?? null,
             'payment_status' => $response['status'],
             'event_id' => $registrantData['event_id'],
         ]);

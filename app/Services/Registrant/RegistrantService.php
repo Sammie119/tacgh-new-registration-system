@@ -19,6 +19,7 @@ use App\Models\Admin\EventVenue;
 use App\Models\Admin\OnlinePayment;
 use App\Models\Admin\Promotion;
 use App\Models\BatchLog;
+use App\Models\PaymentAttempt;
 use App\Models\Registrant;
 use App\Models\RegistrantStage;
 use App\Models\User;
@@ -27,8 +28,7 @@ use App\Pipelines\Registration\PaymentPipe;
 use App\Pipelines\Registration\RegistrantPipe;
 use App\Pipelines\Registration\RoomAllocationPipe;
 use App\Services\Admin\PaymentService;
-use Illuminate\Contracts\Cache\LockTimeoutException;
-use Illuminate\Support\Facades\Cache;
+use App\Services\Payments\PaymentRecorder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Pipeline;
 use Maatwebsite\Excel\Facades\Excel;
@@ -299,7 +299,9 @@ class RegistrantService
         if ($result['amount'] > 0) {
             try {
                 $response = (new PayStackPayment)->initializeTransaction($result);
-            } catch (PaystackException) {
+            } catch (PaystackException $e) {
+                PaymentAttempt::markFailed($result['reference'] ?? null, $e->getMessage());
+
                 return back()->with('error', PaystackException::FRIENDLY_MESSAGE);
             }
 
@@ -488,34 +490,9 @@ class RegistrantService
                 if ($response['status'] && $response['data']['status'] === 'success') {
                     $paymentDetails = $response['data'];
 
-                    // A webhook retry, a page refresh, or a re-visited
-                    // callback URL can all deliver this same payment_token
-                    // twice in close succession. Without this lock, two
-                    // requests could both see count === 0 and both record
-                    // the payment, double-crediting amount_paid.
-                    try {
-                        Cache::lock('payment-token:'.$paymentDetails['id'], 10)->block(5, function () use ($data, $paymentDetails, $response) {
-                            $count = OnlinePayment::where('payment_token', $paymentDetails['id'])->count();
-
-                            if ($count === 0) {
-
-                                (new PaymentService)->paymentReceipt($data, $paymentDetails, $response);
-
-                                $total_payment_made = OnlinePayment::where('reg_id', $data['registrant']['id'])->sum('amount_paid');
-                                $approved = OnlinePayment::where('reg_id', $data['registrant']['id'])->max('approved');
-
-                                if (Utils::isEligibleForRoomAllocation($data['confirmed_registrant']->total_fee, $total_payment_made, $approved)) {
-                                    // Room Allocation Function Here.........
-                                    (new RoomAllocationPipe)->autoRoomAllocation($data);
-
-                                }
-                            }
-                        });
-                    } catch (LockTimeoutException) {
-                        // Another request is already recording this exact
-                        // payment - safe to skip, the fetch below picks up
-                        // whatever that request wrote.
-                    }
+                    // Recorded once, however the confirmation arrives (here, the
+                    // webhook or the scheduled check) - see PaymentRecorder.
+                    (new PaymentRecorder)->recordSuccess($paymentDetails, $data, $response);
 
                     $data['confirmed_registrant'] = Registrant::where('stage_id', $data['registrant']['id'])->first();
                     $data['payments'] = OnlinePayment::where('reg_id', $data['registrant']['id'])->actualPayments()->get();
@@ -523,6 +500,8 @@ class RegistrantService
             }
 
             $data['amount_paid'] = (float) $data['payments']->sum('amount_paid');
+            // A checkout they started that Paystack hasn't confirmed (never counted as paid).
+            $data['pending_attempt'] = PaymentAttempt::where(['stage_id' => $data['registrant']['id'], 'status' => PaymentAttempt::PENDING])->latest('id')->first();
 
             return view('registrant.individual', $data);
         }
@@ -547,43 +526,14 @@ class RegistrantService
                 if ($response['status'] && $response['data']['status'] === 'success') {
                     $paymentDetails = $response['data'];
 
-                    // See individualLogin() for why this lock is needed -
-                    // same payment_token idempotency race, here across a
-                    // whole batch of registrants sharing one transaction.
-                    try {
-                        Cache::lock('payment-token:'.$paymentDetails['id'], 30)->block(5, function () use ($data, $paymentDetails, $response) {
-                            $count = OnlinePayment::where('payment_token', $paymentDetails['id'])->count();
-
-                            if ($count === 0) {
-
-                                (new PaymentService)->paymentReceipt($data, $paymentDetails, $response);
-
-                                $batch_payment = session('batch_payment')['reg'];
-
-                                foreach ($batch_payment as $payment) {
-                                    $data2['confirmed_registrant'] = Registrant::where('stage_id', $payment['registrant_id'])->first();
-                                    $data2['registrant'] = RegistrantStage::find($payment['registrant_id']);
-
-                                    $total_payment_made = OnlinePayment::where('reg_id', $payment['registrant_id'])->sum('amount_paid');
-                                    $approved = OnlinePayment::where('reg_id', $payment['registrant_id'])->max('approved');
-
-                                    if (Utils::isEligibleForRoomAllocation($data2['confirmed_registrant']->total_fee, $total_payment_made, $approved)) {
-                                        // Room Allocation Function Here.........
-                                        (new RoomAllocationPipe)->autoRoomAllocation($data2);
-
-                                    }
-                                }
-                                //                         $amount_paid = collect($batch_payment)->where('registrant_id', $data['id'])->first();
-                            }
-                        });
-                    } catch (LockTimeoutException) {
-                        // Another request is already recording this exact
-                        // payment - safe to skip.
-                    }
+                    // Recorded once, however the confirmation arrives; the batch
+                    // split comes from the payment attempt (PaymentRecorder).
+                    (new PaymentRecorder)->recordSuccess($paymentDetails, $data, $response);
                 }
             }
 
             $data += $this->batchOverview($data['batch']);
+            $data['pending_attempt'] = PaymentAttempt::where(['batch_log_id' => $data['get_data']->id, 'status' => PaymentAttempt::PENDING])->latest('id')->first();
 
             return view('registrant.batch', $data);
         }
@@ -738,7 +688,9 @@ class RegistrantService
 
             try {
                 $response = (new PayStackPayment)->initializeTransaction($result);
-            } catch (PaystackException) {
+            } catch (PaystackException $e) {
+                PaymentAttempt::markFailed($result['reference'] ?? null, $e->getMessage());
+
                 return back()->with('error', PaystackException::FRIENDLY_MESSAGE);
             }
 
