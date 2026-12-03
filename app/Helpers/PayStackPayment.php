@@ -16,12 +16,15 @@ use Illuminate\Support\Facades\Log;
  */
 class PayStackPayment
 {
+    /** @param  int  $timeout  seconds per request (background follow-ups use a shorter one) */
+    public function __construct(private int $timeout = 30) {}
+
     private function client(): PendingRequest
     {
         $client = Http::baseUrl(rtrim((string) config('services.paystack.payment_url', 'https://api.paystack.co'), '/'))
             ->withToken((string) config('services.paystack.secret_key'))
             ->acceptJson()
-            ->timeout(30);
+            ->timeout($this->timeout);
 
         // As before: skip TLS verification only on a local machine.
         return App::isLocal() ? $client->withoutVerifying() : $client;

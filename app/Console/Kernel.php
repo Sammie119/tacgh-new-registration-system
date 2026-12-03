@@ -12,9 +12,10 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule): void
     {
-        // Follow up Paystack checkouts nobody heard back about (records
-        // missed payments, closes abandoned ones). Needs the server cron:
-        // * * * * * cd /path/to/app && php artisan schedule:run
+        // Follow up Paystack checkouts nobody heard back about. Optional: the
+        // site already does this from its own traffic (PendingPaymentSweeper,
+        // config/payments.php), so no cron is required. If a cron running
+        // `php artisan schedule:run` is ever added, this shares the same lock.
         $schedule->command('payments:check-pending')->everyFifteenMinutes()->withoutOverlapping();
     }
 

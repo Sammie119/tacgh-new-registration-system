@@ -15,10 +15,12 @@ class PaymentAttemptChecker
 {
     public const EXPIRE_AFTER_HOURS = 24;
 
+    public function __construct(private int $timeout = 30) {}
+
     public function check(PaymentAttempt $attempt): string
     {
         try {
-            $reply = (new PayStackPayment)->verifyTransaction($attempt->reference);
+            $reply = (new PayStackPayment($this->timeout))->verifyTransaction($attempt->reference);
         } catch (PaystackException $e) {
             // Usually "Transaction reference not found": the checkout page
             // was never opened. Keep waiting until it expires.

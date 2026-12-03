@@ -28,8 +28,10 @@ use App\Pipelines\Registration\PaymentPipe;
 use App\Pipelines\Registration\RegistrantPipe;
 use App\Pipelines\Registration\RoomAllocationPipe;
 use App\Services\Admin\PaymentService;
+use App\Services\Payments\PaymentAttemptChecker;
 use App\Services\Payments\PaymentRecorder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Pipeline;
 use Maatwebsite\Excel\Facades\Excel;
 use Maatwebsite\Excel\Validators\ValidationException;
@@ -459,6 +461,7 @@ class RegistrantService
     {
         if (! empty(session('registrant'))) {
             $data['registrant'] = session('registrant');
+            $this->followUpOwnCheckout(['stage_id' => $data['registrant']['id']]);
             $data['title'] = Utils::getLookups(22);
             $data['gender'] = Utils::getLookups(2);
             $data['marital_status'] = Utils::getLookups(3);
@@ -513,6 +516,7 @@ class RegistrantService
     {
         if (! empty(session('registrant'))) {
             $data['get_data'] = session('registrant');
+            $this->followUpOwnCheckout(['batch_log_id' => $data['get_data']->id]);
             $data['batch'] = RegistrantStage::where('batch_no', $data['get_data']->batch_no)->get();
 
             if (! empty($reference)) {
@@ -539,6 +543,27 @@ class RegistrantService
         }
 
         return redirect(route('registrant_login', absolute: false))->with('error', 'Login Unsuccessful!!!. Try again.');
+    }
+
+    /**
+     * If this registrant (or batch) has a checkout Paystack hasn't confirmed
+     * yet, ask Paystack now, so a payment that went through shows as paid
+     * when they look. At most once every 2 minutes per attempt.
+     */
+    private function followUpOwnCheckout(array $owner): void
+    {
+        $attempt = PaymentAttempt::where($owner)->where('status', PaymentAttempt::PENDING)
+            ->where('created_at', '<=', now()->subMinutes(2))
+            ->where(fn ($q) => $q->whereNull('last_checked_at')->orWhere('last_checked_at', '<=', now()->subMinutes(2)))
+            ->latest('id')->first();
+
+        if ($attempt) {
+            try {
+                (new PaymentAttemptChecker(15))->check($attempt);
+            } catch (\Throwable $e) {
+                Log::warning('Checking a registrant\'s pending payment failed', ['reference' => $attempt->reference, 'error' => $e->getMessage()]);
+            }
+        }
     }
 
     /** Printable registration slip for a confirmed individual registrant. */

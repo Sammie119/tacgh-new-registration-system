@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Enums\RolesEnum;
 use App\Models\Admin\Event;
 use App\Models\Admin\EventVenue;
+use App\Services\Payments\PendingPaymentSweeper;
 use Illuminate\Contracts\Routing\UrlGenerator;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Auth;
@@ -36,6 +37,16 @@ class AppServiceProvider extends ServiceProvider
         }
 
         Paginator::useBootstrapFive();
+
+        // Follow up pending Paystack checkouts from the site's own traffic, so
+        // no cron is needed. Runs after the response has been sent; skipped
+        // for artisan commands (they have payments:check-pending).
+        $this->app->terminating(function () {
+            if (! config('payments.web_sweep') || ($this->app->runningInConsole() && ! $this->app->runningUnitTests())) {
+                return;
+            }
+            app(PendingPaymentSweeper::class)->runIfDue();
+        });
 
         // The admin header shows which event every page is working on, and
         // lets admins switch event from anywhere.
