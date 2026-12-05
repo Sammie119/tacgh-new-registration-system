@@ -35,6 +35,17 @@ class FinanceController extends Controller
         return $this->financeService->financialClearance($request->all());
     }
 
+    /** Finances > No fee > Clear all. */
+    public function clearAllNoFee(Request $request)
+    {
+        $data = $request->validate(['comment' => 'nullable|string|max:200']);
+        $count = $this->financeService->clearAllNoFee(get_logged_in_user_event_id(), $data['comment'] ?? null);
+
+        return back()->with('success', $count
+            ? "Cleared {$count} no-fee ".\Illuminate\Support\Str::plural('registrant', $count).'. Assign their rooms from Room Allocation / Batch Room Allocation.'
+            : 'Every no-fee registrant is already cleared.');
+    }
+
     public function financialEntryIndex()
     {
         return $this->financeService->financialEntryIndex();

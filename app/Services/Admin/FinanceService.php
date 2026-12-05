@@ -21,6 +21,7 @@ class FinanceService
         'partial' => 'Part-paid',
         'paid' => 'Fully Paid',
         'approved' => 'Approved',
+        'nofee' => 'No fee',
     ];
 
     public function index($id, ?string $search = null, ?string $status = null)
@@ -38,7 +39,7 @@ class FinanceService
             ->get()
             ->keyBy('reg_id');
 
-        $query = $this->financeRows($id, $search)
+        $query = $this->financeRows($id, $search, true)
             ->select('registrants_stage.*')
             ->with('stage:registrants.id,registrants.stage_id,registrants.registration_no,registrants.total_fee')
             ->orderByDesc('registrants_stage.id');
@@ -48,12 +49,15 @@ class FinanceService
         // Tab counts follow the search, so "Not Paid (3)" matches what the
         // tab will show.
         $paid = 'COALESCE(pay.paid_total, 0)';
-        $counts = $this->financeRows($id, $search)->toBase()->selectRaw("
+        $fee = 'registrants.total_fee > 0';
+        $counts = $this->financeRows($id, $search, true)->toBase()->selectRaw("
             COUNT(*) as all_count,
-            SUM(CASE WHEN {$paid} <= 0 THEN 1 ELSE 0 END) as unpaid_count,
-            SUM(CASE WHEN {$paid} > 0 AND {$paid} < registrants.total_fee THEN 1 ELSE 0 END) as partial_count,
-            SUM(CASE WHEN {$paid} >= registrants.total_fee THEN 1 ELSE 0 END) as paid_count,
-            SUM(CASE WHEN COALESCE(pay.approved_max, 0) + 0 = 2 AND {$paid} < registrants.total_fee THEN 1 ELSE 0 END) as approved_count
+            SUM(CASE WHEN {$fee} AND {$paid} <= 0 THEN 1 ELSE 0 END) as unpaid_count,
+            SUM(CASE WHEN {$fee} AND {$paid} > 0 AND {$paid} < registrants.total_fee THEN 1 ELSE 0 END) as partial_count,
+            SUM(CASE WHEN {$fee} AND {$paid} >= registrants.total_fee THEN 1 ELSE 0 END) as paid_count,
+            SUM(CASE WHEN {$fee} AND COALESCE(pay.approved_max, 0) + 0 = 2 AND {$paid} < registrants.total_fee THEN 1 ELSE 0 END) as approved_count,
+            SUM(CASE WHEN registrants.total_fee <= 0 THEN 1 ELSE 0 END) as nofee_count,
+            SUM(CASE WHEN registrants.total_fee <= 0 AND COALESCE(pay.approved_max, 0) + 0 <> 2 THEN 1 ELSE 0 END) as nofee_uncleared
         ")->first();
 
         $data['finances'] = $query->paginate(50)->withQueryString();
@@ -61,6 +65,7 @@ class FinanceService
         $data['search'] = $search;
         $data['status'] = $status;
         $data['status_counts'] = collect(self::STATUS_FILTERS)->map(fn ($label, $key) => (int) ($counts->{$key.'_count'} ?? 0));
+        $data['nofee_uncleared'] = (int) ($counts->nofee_uncleared ?? 0);
 
         $titleIds = $data['finances']->pluck('title')->flatMap(fn ($t) => title_ids($t))->unique();
         $data['dropdown_names'] = Dropdown::whereIn('id', $titleIds)->pluck('full_name', 'id');
@@ -73,7 +78,7 @@ class FinanceService
     {
         $status = array_key_exists((string) $status, self::STATUS_FILTERS) ? $status : 'all';
 
-        $query = $this->financeRows($id, $search)
+        $query = $this->financeRows($id, $search, true)
             ->select('registrants_stage.*', 'registrants.registration_no', 'registrants.total_fee')
             ->selectRaw('COALESCE(pay.paid_total, 0) as paid_total, COALESCE(pay.approved_max, 0) as approved_max')
             ->orderByDesc('registrants_stage.id');
@@ -95,7 +100,7 @@ class FinanceService
                 $fee,
                 $paid,
                 max($fee - $paid, 0),
-                $paid >= $fee ? 'Fully Paid' : ($paid > 0 ? 'Part-paid' : 'Not Paid'),
+                $fee <= 0 ? 'No fee' : ($paid >= $fee ? 'Fully Paid' : ($paid > 0 ? 'Part-paid' : 'Not Paid')),
                 (int) $row->approved_max === 2 ? 'Yes' : 'No',
             ];
         })->all();
@@ -113,17 +118,18 @@ class FinanceService
      * payment totals (pay.paid_total, pay.approved_max) and narrowed by the
      * name / registration-number search.
      */
-    private function financeRows($eventId, ?string $search)
+    /** $includeNoFee: also list people whose fee is 0.00 (Finances page only - they owe nothing). */
+    private function financeRows($eventId, ?string $search, bool $includeNoFee = false)
     {
         $payTotals = OnlinePayment::where('event_id', $eventId)
             ->selectRaw('reg_id, SUM(amount_paid) as paid_total, MAX(approved) as approved_max')
             ->groupBy('reg_id');
 
         $query = RegistrantStage::query()
-            ->join('registrants', function ($join) use ($eventId) {
+            ->join('registrants', function ($join) use ($eventId, $includeNoFee) {
                 $join->on('registrants.stage_id', '=', 'registrants_stage.id')
                     ->where('registrants.event_id', $eventId)
-                    ->where('registrants.total_fee', '>', 0)
+                    ->when(! $includeNoFee, fn ($j) => $j->where('registrants.total_fee', '>', 0))
                     ->whereNull('registrants.deleted_at');
             })
             ->leftJoinSub($payTotals, 'pay', 'pay.reg_id', '=', 'registrants_stage.id')
@@ -145,12 +151,14 @@ class FinanceService
     private function applyStatusFilter($query, string $status): void
     {
         $paid = 'COALESCE(pay.paid_total, 0)';
+        $fee = 'registrants.total_fee > 0';
 
         match ($status) {
-            'unpaid' => $query->whereRaw("{$paid} <= 0"),
-            'partial' => $query->whereRaw("{$paid} > 0 AND {$paid} < registrants.total_fee"),
-            'paid' => $query->whereRaw("{$paid} >= registrants.total_fee"),
-            'approved' => $query->whereRaw("COALESCE(pay.approved_max, 0) + 0 = 2 AND {$paid} < registrants.total_fee"),
+            'unpaid' => $query->whereRaw("{$fee} AND {$paid} <= 0"),
+            'partial' => $query->whereRaw("{$fee} AND {$paid} > 0 AND {$paid} < registrants.total_fee"),
+            'paid' => $query->whereRaw("{$fee} AND {$paid} >= registrants.total_fee"),
+            'approved' => $query->whereRaw("{$fee} AND COALESCE(pay.approved_max, 0) + 0 = 2 AND {$paid} < registrants.total_fee"),
+            'nofee' => $query->whereRaw('registrants.total_fee <= 0'),
             default => null,
         };
     }
@@ -237,7 +245,31 @@ class FinanceService
             ->withProperties(['reg_id' => $regId, 'event_id' => $eventId, 'comment' => $comment, 'approved' => $approved])
             ->log($approved === 2 ? 'Payment cleared' : 'Payment disapproved');
 
-        return back()->with('success', 'Financial Clearance Successful!');
+        $noFee = (float) (Registrant::primaryFor($regId, $eventId)->total_fee ?? 0) <= 0;
+
+        return back()->with('success', $approved === 2 && $noFee
+            ? 'Cleared. Assign their room from Room Allocation.'
+            : 'Financial Clearance Successful!');
+    }
+
+    /**
+     * "Clear all" on Finances > No fee: approve every no-fee registrant not yet
+     * cleared, through financialClearance() so each gets its Clearance row and
+     * audit entry. Rooms are then assigned manually by the room team.
+     */
+    public function clearAllNoFee(int $eventId, ?string $comment): int
+    {
+        $approved = OnlinePayment::where('event_id', $eventId)->where('approved', 2)->pluck('reg_id')->unique();
+        $stageIds = Registrant::whereIn('id', Registrant::primaryIdsFor($eventId))
+            ->where('total_fee', '<=', 0)
+            ->whereNotIn('stage_id', $approved)
+            ->pluck('stage_id');
+
+        foreach ($stageIds as $stageId) {
+            $this->financialClearance(['reg_id' => $stageId, 'approved' => 2, 'comment' => $comment ?: 'No fee - cleared by finance']);
+        }
+
+        return $stageIds->count();
     }
 
     public function financialEntryIndex()

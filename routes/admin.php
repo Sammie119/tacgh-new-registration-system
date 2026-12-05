@@ -145,6 +145,7 @@ Route::middleware('auth')->group(function () {
             });
             Route::controller(FinanceController::class)->group(function () {
                 Route::post('/financial_clearance', 'financialClearance')->name('financial_clearance');
+                Route::post('/financial_clearance/no_fee', 'clearAllNoFee')->name('financial_clearance.no_fee');
                 Route::get('/financial_entries', 'financialEntryIndex')->name('financial_entries');
                 Route::post('/financial_entry', 'financialEntry')->name('financial_entry');
                 Route::put('/financial_entry', 'financialEntryUpdate')->name('financial_entry');

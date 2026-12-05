@@ -109,17 +109,18 @@ class FinancePaymentsIndexTest extends TestCase
         $byRegNo->assertDontSee('KWAME');
     }
 
-    public function test_payments_with_no_amount_due_are_excluded(): void
+    public function test_no_fee_registrants_only_show_under_all_and_no_fee(): void
     {
         $user = $this->financeUser();
         $payment = $this->createPayment(1, 'ZeroFee');
         $payment->update(['amount_to_pay' => 0]);
         Registrant::where('stage_id', $payment->reg_id)->update(['total_fee' => 0]);
 
-        $response = $this->actingAs($user)->get(route('payments'));
-
-        $response->assertOk();
-        $response->assertDontSee('ZEROFEE');
+        $this->actingAs($user)->get(route('payments'))->assertOk()->assertSee('ZEROFEE');
+        $this->actingAs($user)->get(route('payments', ['status' => 'nofee']))->assertSee('ZEROFEE');
+        foreach (['unpaid', 'partial', 'paid', 'approved'] as $tab) {
+            $this->actingAs($user)->get(route('payments', ['status' => $tab]))->assertDontSee('ZEROFEE');
+        }
     }
 
     public function test_amount_paid_total_reflects_all_payments_for_a_registrant(): void

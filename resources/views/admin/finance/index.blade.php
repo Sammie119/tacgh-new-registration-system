@@ -92,6 +92,35 @@
                                 </div>
                             </form>
 
+                            @if($status === 'nofee')
+                                {{-- No-fee registrants (e.g. Ascension Ministers) need finance clearance before a room can be assigned. --}}
+                                <div class="alert alert-info d-flex flex-wrap align-items-center gap-2 py-2">
+                                    <div class="me-auto small">
+                                        These registrants have a <strong>0.00 fee</strong>. Approve them here, then assign their rooms from
+                                        <strong>Room Allocation</strong> or <strong>Batch Room Allocation</strong>.
+                                    </div>
+                                    @if($nofee_uncleared > 0)
+                                        <button type="button" class="btn btn-sm btn-success" data-bs-toggle="collapse" data-bs-target="#clearAllNoFee">
+                                            <i class="bi bi-check2-all"></i> Clear all ({{ $nofee_uncleared }})
+                                        </button>
+                                    @else
+                                        <span class="badge bg-success">All cleared</span>
+                                    @endif
+                                </div>
+                                @if($nofee_uncleared > 0)
+                                    <div class="collapse mb-3" id="clearAllNoFee">
+                                        <form method="POST" action="{{ route('financial_clearance.no_fee') }}" class="card card-body py-2 mb-0 d-flex flex-row flex-wrap align-items-center gap-2"
+                                              onsubmit="this.querySelector('button[type=submit]').disabled = true">
+                                            @csrf
+                                            <span class="small">Approve <strong>{{ $nofee_uncleared }}</strong> no-fee {{ \Illuminate\Support\Str::plural('registrant', $nofee_uncleared) }} not yet cleared?</span>
+                                            <input type="text" name="comment" class="form-control form-control-sm" style="max-width: 280px" maxlength="200" placeholder="Comment (optional), e.g. Ascension Ministers">
+                                            <button type="submit" class="btn btn-sm btn-success">Yes, clear all</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#clearAllNoFee">Cancel</button>
+                                        </form>
+                                    </div>
+                                @endif
+                            @endif
+
                             <!-- Table with stripped rows -->
                             <x-result-count :paginator="$finances" label="registrants" />
                             <table class="table">
@@ -114,6 +143,7 @@
                                         $amountPaid = (float) ($total->amount_paid ?? 0);
                                         $approved = (int) ($total->approved ?? 1);
                                         $fullyPaid = $amountToPay > 0 && $amountPaid >= $amountToPay;
+                                        $noFee = $amountToPay <= 0;
                                     @endphp
                                     <tr class="registrant_{{ $finance->id }}">
                                         <td style="width: 40px">{{ $finances->firstItem() + $key }}</td>
@@ -122,7 +152,9 @@
                                         <td>{{ number_format($amountToPay, 2) }}</td>
                                         <td>
                                             {{ number_format($amountPaid, 2) }}
-                                            @if($amountPaid <= 0)
+                                            @if($noFee)
+                                                <span class="badge bg-info text-dark ms-1" title="0.00 fee - needs finance approval for a room">No fee</span>
+                                            @elseif($amountPaid <= 0)
                                                 <span class="badge bg-warning text-dark ms-1">Not Paid</span>
                                             @endif
                                         </td>
