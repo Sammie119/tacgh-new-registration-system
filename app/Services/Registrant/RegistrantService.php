@@ -30,6 +30,7 @@ use App\Pipelines\Registration\RoomAllocationPipe;
 use App\Services\Admin\PaymentService;
 use App\Services\Payments\PaymentAttemptChecker;
 use App\Services\Payments\PaymentRecorder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Pipeline;
@@ -157,14 +158,28 @@ class RegistrantService
         $data['whatsapp_number'] = Utils::normalizeGhanaPhone($data['whatsapp_number'] ?? $data['phone_number']);
         $data['emergency_contacts_phone_number'] = Utils::normalizeGhanaPhone($data['emergency_contacts_phone_number']);
 
+        // Same name + date of birth + phone already registered for this
+        // event: don't create a second record (or overwrite theirs) - offer
+        // to resend their login token instead.
+        $existing = app(DuplicateRegistrantChecker::class)->findExisting(
+            $data['event_id'], $data['first_name'] ?? '', $data['surname'] ?? '', $data['date_of_birth'] ?? '', $data['phone_number']
+        );
+        if ($existing) {
+            session()->put('duplicate_stage_id', $existing->id);
+
+            return back()->withInput()->with('duplicate_registration', true);
+        }
+        session()->forget('duplicate_stage_id');
+
         $defaultPositionHeld = Dropdown::where('lookup_code_id', 5)->where('full_name', 'Member')->value('id') ?? 0;
 
-        $results = RegistrantStage::updateOrCreate([
+        // create, not updateOrCreate: a different person who shares a phone,
+        // birthday and gender (e.g. twins) must get their own record.
+        $results = RegistrantStage::create([
             'date_of_birth' => $data['date_of_birth'],
             'gender' => $data['gender'],
             'phone_number' => $data['phone_number'],
             'event_id' => $data['event_id'],
-        ], [
             'title' => implode(',', (array) $data['title']),
             'first_name' => $data['first_name'],
             'surname' => $data['surname'],
@@ -212,6 +227,36 @@ class RegistrantService
         }
 
         return back()->with('error', 'Role Creation Unsuccessful!!!');
+    }
+
+    /**
+     * "Resend my login token" after the form found them already registered.
+     * Only the person found then (kept in the session) - never an id from
+     * the request - and at most once every 10 minutes. Sent to the phone on
+     * their record. Batch members have no token of their own (the batch
+     * token opens the whole batch), so they're pointed to their leader.
+     */
+    public function resendToken()
+    {
+        $stage = RegistrantStage::find(session('duplicate_stage_id'));
+        if (! $stage) {
+            return redirect(route('registrant.registration', absolute: false))->with('error', 'Please fill in the registration form again.');
+        }
+
+        if (Cache::add('resend-token:'.$stage->id, 1, now()->addMinutes(10))) {
+            $event = get_event($stage->event_id);
+            $msg = $stage->batch_no
+                ? 'You are registered for '.($event->name ?? 'this event').' in a batch. Please ask your batch leader for the batch login token.'
+                : 'You are already registered for '.($event->name ?? 'this event').'.'."\n".'Login token : '.$stage->token;
+
+            WhatsappNotificationJob::dispatch($stage->whatsapp_number ?: $stage->phone_number, $msg, $stage->id);
+            if ($stage->residence_country_id == 64) {
+                SmsNotificationJob::dispatch($stage->phone_number, $msg, $stage->id);
+            }
+        }
+        session()->forget('duplicate_stage_id');
+
+        return redirect(route('registrant_login', absolute: false))->with('success', "We've sent your login details to the phone number you registered with.");
     }
 
     /**
@@ -380,14 +425,18 @@ class RegistrantService
 
         try {
             $results = DB::transaction(function () use ($request, $event_id, $batch_no, $token) {
-                Excel::import(new RegistrationStageImport($event_id, $batch_no, $request['email'], $request['is_student'], $request['institution_name'] ?? null), $request->file('file'));
+                $import = new RegistrationStageImport($event_id, $batch_no, $request['email'], $request['is_student'], $request['institution_name'] ?? null);
+                Excel::import($import, $request->file('file'));
+                $import->assertNoDuplicates();
 
                 return BatchLog::create([
                     'batch_no' => $batch_no,
                     'event_id' => $event_id,
                     'email' => $request['email'],
                     'phone_number' => Utils::normalizeGhanaPhone($request['phone_number']),
-                    'whatsapp_number' => Utils::normalizeGhanaPhone($request['whatsapp_number']),
+                    // WhatsApp is optional on the form: fall back to the phone number,
+                    // as the individual form does (the notification needs a number).
+                    'whatsapp_number' => Utils::normalizeGhanaPhone($request['whatsapp_number'] ?: $request['phone_number']),
                     'token' => $token,
                 ]);
             });

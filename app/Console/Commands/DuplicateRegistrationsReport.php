@@ -5,6 +5,8 @@ namespace App\Console\Commands;
 use App\Models\Admin\Event;
 use App\Models\Admin\OnlinePayment;
 use App\Models\Registrant;
+use App\Models\RegistrantStage;
+use App\Services\Registrant\DuplicateRegistrantChecker;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Storage;
 
@@ -86,6 +88,33 @@ class DuplicateRegistrationsReport extends Command
             }
             if ($rows) {
                 $this->table(['Reg. no.', 'Record', 'Person', 'Name', 'Status', 'Created'], $rows);
+            }
+
+            // ---- 3. The same person registered more than once ----
+            // Same first name + surname + date of birth + phone (the rule the
+            // registration form and batch upload now enforce).
+            $groups = RegistrantStage::where('event_id', $eventId)->orderBy('id')->get()
+                ->groupBy(fn ($s) => DuplicateRegistrantChecker::key($s->first_name, $s->surname, $s->date_of_birth, $s->phone_number))
+                ->filter(fn ($g) => $g->count() > 1);
+
+            $this->info("$eventName: {$groups->count()} people registered more than once");
+
+            $rows = [];
+            foreach ($groups as $group) {
+                foreach ($group->values() as $i => $stage) {
+                    $record = Registrant::primaryFor($stage->id, $eventId);
+                    $paid = (float) OnlinePayment::where('reg_id', $stage->id)->actualPayments()->sum('amount_paid');
+                    $how = $stage->batch_no ? "Batch {$stage->batch_no}" : 'Individual';
+                    $name = event_registrant_name($stage->id) ?? trim($stage->first_name.' '.$stage->surname);
+                    $suggestion = $i === 0 ? 'Earliest registration' : ($paid > 0 || $record?->room_no ? 'Review: has payment/room' : 'Can be removed');
+                    $rows[] = [$stage->id, $name, $how, $record->registration_no ?? '(not confirmed)', number_format($paid, 2), (string) $stage->created_at, $suggestion];
+                    $csv[] = ['Same person twice', $eventName, $stage->id, $name, $record->id ?? '', $record->registration_no ?? '', $how,
+                        number_format((float) ($record->total_fee ?? 0), 2), $record?->room_no ? (get_room_number($record->room_no) ?? '') : '',
+                        $record->check_in ?? '', (string) $stage->created_at, number_format($paid, 2), $suggestion];
+                }
+            }
+            if ($rows) {
+                $this->table(['Person', 'Name', 'Registered', 'Reg. no.', 'Paid', 'Created', 'Suggestion'], $rows);
             }
         }
 

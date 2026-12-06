@@ -175,20 +175,20 @@ class RegistrationTest extends TestCase
         ]);
     }
 
-    public function test_registering_twice_with_the_same_identity_updates_the_existing_stage_record_instead_of_duplicating(): void
+    public function test_registering_twice_with_the_same_identity_is_refused_and_keeps_the_original_record(): void
     {
         Bus::fake();
 
         $event = $this->createEvent();
         $payload = $this->validPayload(['event' => $event]);
 
-        // address is no longer a form field (always defaulted server-side),
-        // so a still-live field is used here to prove the second submission
-        // updates the existing row rather than being silently dropped.
+        // Same name + date of birth + phone for the same event: no second
+        // record, and the first one isn't overwritten (see DuplicateRegistrationTest).
         $this->post(route('registrant.store'), $payload);
-        $this->post(route('registrant.store'), array_merge($payload, ['languages_spoken' => 'French']));
+        $this->post(route('registrant.store'), array_merge($payload, ['languages_spoken' => 'French']))
+            ->assertSessionHas('duplicate_registration');
 
         $this->assertDatabaseCount('registrants_stage', 1);
-        $this->assertDatabaseHas('registrants_stage', ['languages_spoken' => 'French']);
+        $this->assertDatabaseHas('registrants_stage', ['languages_spoken' => 'English']);
     }
 }

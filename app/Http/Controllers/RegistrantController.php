@@ -53,6 +53,12 @@ class RegistrantController extends Controller
         return $this->registrant->registrantRegistration($request->all());
     }
 
+    /** "Resend my login token" after the form found them already registered. */
+    public function resendToken()
+    {
+        return $this->registrant->resendToken();
+    }
+
     public function lookupPreviousRegistrant(Request $request)
     {
         $request->validate([

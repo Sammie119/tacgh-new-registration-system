@@ -6,18 +6,30 @@ use App\Helpers\Utils;
 use App\Models\Admin\Country;
 use App\Models\Admin\Dropdown;
 use App\Models\RegistrantStage;
+use App\Services\Registrant\DuplicateRegistrantChecker;
 use DateTime;
 use Illuminate\Support\Str;
+use Maatwebsite\Excel\Concerns\RemembersRowNumber;
 use Maatwebsite\Excel\Concerns\ToModel;
 use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
 use Maatwebsite\Excel\Concerns\WithHeadingRow;
 use Maatwebsite\Excel\Concerns\WithValidation;
 use Maatwebsite\Excel\DefaultValueBinder;
+use Maatwebsite\Excel\Validators\Failure;
+use Maatwebsite\Excel\Validators\ValidationException;
 use PhpOffice\PhpSpreadsheet\Cell\Cell;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 
 class RegistrationStageImport extends DefaultValueBinder implements ToModel, WithCustomValueBinder, WithHeadingRow, WithValidation
 {
+    use RemembersRowNumber;
+
+    /** Person key => first row it appeared on, to catch the same person twice in one file. */
+    private array $seen = [];
+
+    /** @var Failure[] people already registered for the event, or repeated in the file */
+    private array $duplicates = [];
+
     /**
      * Columns that must always be read as text. CSV has no cell-type
      * information, so PhpSpreadsheet's default numeric auto-detection
@@ -166,6 +178,10 @@ class RegistrationStageImport extends DefaultValueBinder implements ToModel, Wit
      */
     public function model(array $row)
     {
+        if (! $this->isNewPerson($row)) {
+            return null;
+        }
+
         $token = Utils::generateUniqueToken(RegistrantStage::class, 6);
 
         return new RegistrantStage([
@@ -194,6 +210,43 @@ class RegistrationStageImport extends DefaultValueBinder implements ToModel, Wit
             'token' => $token,
             'batch_no' => $this->batch_no,
         ]);
+    }
+
+    /**
+     * Same first name + surname + date of birth + phone as someone already
+     * registered for this event, or as an earlier row of this file?
+     * Collected rather than thrown, so the leader sees every such row at once.
+     */
+    private function isNewPerson(array $row): bool
+    {
+        $dob = $this->dateConvertor($row['date_of_birth']);
+        $phone = Utils::normalizeGhanaPhone((string) $row['phone_number']);
+        $key = DuplicateRegistrantChecker::key($row['first_name'], $row['surname'], $dob, $phone);
+        $name = strtoupper(trim(preg_replace('/\s+/', ' ', $row['first_name'].' '.$row['surname'])));
+        $rowNo = (int) $this->getRowNumber();
+
+        if (isset($this->seen[$key])) {
+            $this->duplicates[] = new Failure($rowNo, 'first_name', ["{$name} appears twice in this file (rows {$this->seen[$key]} and {$rowNo})."]);
+
+            return false;
+        }
+        $this->seen[$key] = $rowNo;
+
+        if (app(DuplicateRegistrantChecker::class)->findExisting($this->event_id, $row['first_name'], $row['surname'], $dob, $phone)) {
+            $this->duplicates[] = new Failure($rowNo, 'first_name', ["{$name} is already registered for this event."]);
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /** Called after the import, inside its transaction, so a hit saves nothing. */
+    public function assertNoDuplicates(): void
+    {
+        if ($this->duplicates) {
+            throw new ValidationException(\Illuminate\Validation\ValidationException::withMessages(['file' => 'Already registered']), $this->duplicates);
+        }
     }
 
     /**

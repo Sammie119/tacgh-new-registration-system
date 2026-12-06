@@ -24,6 +24,21 @@
 
         <x-notify-error :messages="$errors->all()" />
 
+        @if(session('duplicate_registration') && session('duplicate_stage_id'))
+            {{-- Same name + date of birth + phone already registered for this event --}}
+            <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2" id="alreadyRegistered">
+                <div class="me-auto">
+                    <strong>You're already registered for this event.</strong>
+                    Log in with the token we sent you, or have it sent again to the phone number you registered with.
+                </div>
+                <form method="POST" action="{{ route('registrant.resend_token') }}" class="m-0" onsubmit="this.querySelector('button').disabled = true">
+                    @csrf
+                    <button type="submit" class="btn btn-warning btn-sm">Resend my login token</button>
+                </form>
+                <a href="{{ route('registrant_login') }}" class="btn btn-outline-primary btn-sm">Log in</a>
+            </div>
+        @endif
+
         <!-- Default Accordion -->
         <div class="accordion" id="accordionExample">
             <div class="accordion-item">
