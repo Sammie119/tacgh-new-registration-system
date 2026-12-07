@@ -32,7 +32,7 @@
                             <x-notify-error :messages="$errors->all()" />
 
                             <!-- Table with stripped rows -->
-                            <table class="table datatable">
+                            <table class="table datatable align-middle">
                                 <thead>
                                     <tr>
                                         <th scope="col">#</th>
@@ -40,7 +40,7 @@
                                         <th scope="col">Email</th>
                                         <th scope="col">Status</th>
                                         <th scope="col">Created at</th>
-                                        <th scope="col">Actions</th>
+                                        <th scope="col" class="text-nowrap">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -51,7 +51,9 @@
                                         <td>{{ $user->email }}</td>
                                         <td>{!! get_active_flag($user->active_flag) !!}</td>
                                         <td>{{ $user->created_at->format('d-M-Y') }}</td>
-                                        <td style="width: 200px">
+                                        <td class="text-nowrap" style="width: 1%">
+                                            {{-- One line: Assign Role, Edit, Delete --}}
+                                            <div class="d-flex flex-nowrap align-items-center gap-1">
                                             <x-button
                                                 type='button'
                                                 class="btn-info btn-sm"
@@ -89,6 +91,7 @@
                                                     '/execute_form/delete/user/{{ $user->id }}'
                                                 )"
                                             />
+                                            </div>
                                         </td>
                                     </tr>
                                     @empty
