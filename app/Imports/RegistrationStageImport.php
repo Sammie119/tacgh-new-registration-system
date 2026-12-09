@@ -10,6 +10,7 @@ use App\Services\Registrant\DuplicateRegistrantChecker;
 use DateTime;
 use Illuminate\Support\Str;
 use Maatwebsite\Excel\Concerns\RemembersRowNumber;
+use Maatwebsite\Excel\Concerns\SkipsEmptyRows;
 use Maatwebsite\Excel\Concerns\ToModel;
 use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
 use Maatwebsite\Excel\Concerns\WithHeadingRow;
@@ -19,8 +20,14 @@ use Maatwebsite\Excel\Validators\Failure;
 use Maatwebsite\Excel\Validators\ValidationException;
 use PhpOffice\PhpSpreadsheet\Cell\Cell;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 
-class RegistrationStageImport extends DefaultValueBinder implements ToModel, WithCustomValueBinder, WithHeadingRow, WithValidation
+/**
+ * SkipsEmptyRows: the template pre-formats rows 2-201 (Text Date of Birth,
+ * dropdowns), so Excel saves those rows even when left blank - without it
+ * every unused row fails "required" and the whole batch is rejected.
+ */
+class RegistrationStageImport extends DefaultValueBinder implements SkipsEmptyRows, ToModel, WithCustomValueBinder, WithHeadingRow, WithValidation
 {
     use RemembersRowNumber;
 
@@ -107,6 +114,52 @@ class RegistrationStageImport extends DefaultValueBinder implements ToModel, Wit
         }
 
         return parent::bindValue($cell, $value);
+    }
+
+    /**
+     * Runs before validation, and its result is also what model() gets.
+     * Tidies Date of Birth into dd/mm/yyyy so the forms people actually
+     * type don't reject the whole batch:
+     *  - a cell Excel stored as a real date arrives as its serial number
+     *    (e.g. 32903), from an old template or dates pasted in;
+     *  - a day/month without a leading zero, or written with - or .
+     *    (5/3/1990, 05-03-1990), read day first as the template instructs;
+     *  - yyyy-mm-dd, with or without a time.
+     * Anything else is left as typed, for the validation message to show.
+     */
+    public function prepareForValidation(array $row, int $index): array
+    {
+        if (array_key_exists('date_of_birth', $row)) {
+            $row['date_of_birth'] = $this->normalizeDateOfBirth($row['date_of_birth']);
+        }
+
+        return $row;
+    }
+
+    private function normalizeDateOfBirth($value)
+    {
+        if (is_int($value) || is_float($value)) {
+            return $value > 0 ? ExcelDate::excelToDateTimeObject($value)->format('d/m/Y') : $value;
+        }
+
+        $text = trim((string) $value);
+
+        if (preg_match('#^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$#', $text, $m) && checkdate((int) $m[2], (int) $m[1], (int) $m[3])) {
+            return sprintf('%02d/%02d/%04d', $m[1], $m[2], $m[3]);
+        }
+
+        if (preg_match('#^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T].*)?$#', $text, $m) && checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return sprintf('%02d/%02d/%04d', $m[3], $m[2], $m[1]);
+        }
+
+        return $value;
+    }
+
+    public function customValidationMessages(): array
+    {
+        return [
+            'date_of_birth.date_format' => 'Date of Birth ":input" is not a date we can read - enter it as dd/mm/yyyy, e.g. 30/01/1990.',
+        ];
     }
 
     /**

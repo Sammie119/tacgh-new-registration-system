@@ -5,7 +5,13 @@ namespace Tests\Feature\Admin;
 use App\Imports\RegistrationStageImport;
 use App\Models\Admin\Country;
 use App\Models\Admin\Dropdown;
+use App\Models\RegistrantStage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Maatwebsite\Excel\Facades\Excel;
+use Maatwebsite\Excel\Validators\ValidationException;
+use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Tests\TestCase;
 
 class RegistrationStageImportTest extends TestCase
@@ -146,5 +152,59 @@ class RegistrationStageImportTest extends TestCase
 
         $this->assertSame(0, $model->is_student);
         $this->assertNull($model->institution_name);
+    }
+
+    /** Writes a batch file whose rows differ only in name and Date of Birth. */
+    private function batchFile(array $dates): string
+    {
+        $headings = ['Title', 'First Name', 'Surname', 'Date of Birth', 'Gender', 'Phone Number', 'Marital Status', 'Nationality', 'Position Held', 'Profession', 'Residence Country', 'Languages Spoken', 'Need Accommodation', 'Disability', 'Special Needs'];
+        $spreadsheet = new Spreadsheet;
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->fromArray($headings, null, 'A1');
+        foreach (array_values($dates) as $i => $dob) {
+            $row = $i + 2;
+            $sheet->fromArray(['Mr.', 'Person'.$row, 'Mensah', null, 'Male', '0541234567', 'Single', 'Ghana', 'Member', 'Engineer', 'Ghana', 'English', 'Yes', 'No', 'None'], null, "A{$row}");
+            $sheet->setCellValue("D{$row}", $dob);
+        }
+        $path = tempnam(sys_get_temp_dir(), 'batch').'.xlsx';
+        (new Xlsx($spreadsheet))->save($path);
+
+        return $path;
+    }
+
+    public function test_date_of_birth_is_accepted_in_the_forms_people_actually_type(): void
+    {
+        $path = $this->batchFile([
+            ExcelDate::PHPToExcel(new \DateTime('1990-03-05')), // a real Excel date cell
+            '5/3/1991',
+            '05-03-1992',
+            '1993-03-05',
+            '05/03/1994',
+        ]);
+
+        Excel::import(new RegistrationStageImport(1, '20260101000000', 'coordinator@example.com'), $path);
+        unlink($path);
+
+        $this->assertSame(
+            ['1990-03-05', '1991-03-05', '1992-03-05', '1993-03-05', '1994-03-05'],
+            RegistrantStage::orderBy('date_of_birth')->pluck('date_of_birth')->all()
+        );
+    }
+
+    public function test_an_unreadable_date_of_birth_names_the_row_and_the_value(): void
+    {
+        $path = $this->batchFile(['30/01/1990', '31/02/1990']);
+
+        try {
+            Excel::import(new RegistrationStageImport(1, '20260101000000', 'coordinator@example.com'), $path);
+            $this->fail('Expected a validation failure.');
+        } catch (ValidationException $e) {
+            $failure = $e->failures()[0];
+            $this->assertSame(3, $failure->row());
+            $this->assertStringContainsString('"31/02/1990"', $failure->errors()[0]);
+            $this->assertStringContainsString('dd/mm/yyyy', $failure->errors()[0]);
+        } finally {
+            unlink($path);
+        }
     }
 }

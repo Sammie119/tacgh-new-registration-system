@@ -10,7 +10,9 @@ use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithStrictNullComparison;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Events\AfterSheet;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Cell\DataValidation;
+use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 class RegistrationStageExport implements FromCollection, WithEvents, WithHeadings, WithStrictNullComparison, WithStyles
@@ -29,6 +31,8 @@ class RegistrationStageExport implements FromCollection, WithEvents, WithHeading
     ];
 
     private const DATE_OF_BIRTH_COLUMN = 'D';
+
+    private const EXAMPLE_DATE_OF_BIRTH = '30/01/1990';
 
     private const BOOLEAN_COLUMNS = ['M', 'N']; // Need Accommodation, Disability
 
@@ -55,7 +59,7 @@ class RegistrationStageExport implements FromCollection, WithEvents, WithHeading
                 'title' => 'Mr.',
                 'first_name' => 'John',
                 'surname' => 'Doe',
-                'date_of_birth' => '30/01/1990',
+                'date_of_birth' => self::EXAMPLE_DATE_OF_BIRTH,
                 'gender' => 'Male',
                 'phone_number' => '0248000000',
                 'marital_status' => 'Single',
@@ -128,8 +132,15 @@ class RegistrationStageExport implements FromCollection, WithEvents, WithHeading
                     $this->applyListValidation($sheet, $column, ['Yes', 'No']);
                 }
 
-                $sheet->getComment(self::DATE_OF_BIRTH_COLUMN.'1')
-                    ->getText()->createTextRun('Enter date as dd/mm/yyyy, e.g. 30/01/1990');
+                // Text format so Excel keeps a typed dd/mm/yyyy as written,
+                // instead of turning it into a locale-dependent date.
+                $dobColumn = self::DATE_OF_BIRTH_COLUMN;
+                $sheet->getStyle("{$dobColumn}2:{$dobColumn}".self::LAST_EXAMPLE_ROW)
+                    ->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
+                $sheet->setCellValueExplicit("{$dobColumn}2", self::EXAMPLE_DATE_OF_BIRTH, DataType::TYPE_STRING);
+
+                $sheet->getComment($dobColumn.'1')
+                    ->getText()->createTextRun('Enter date as dd/mm/yyyy, e.g. '.self::EXAMPLE_DATE_OF_BIRTH);
                 $sheet->getComment(self::NATIONALITY_COLUMN.'1')
                     ->getText()->createTextRun('Enter the full country name, e.g. Ghana');
                 $sheet->getComment(self::RESIDENCE_COUNTRY_COLUMN.'1')

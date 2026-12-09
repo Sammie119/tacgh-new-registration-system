@@ -23,6 +23,7 @@
         </div><!-- End Page Title -->
 
         <x-notify-error :messages="$errors->all()" />
+        <x-notify-error :messages="Session::get('error')" :type="2"/>
 
         @if(session('duplicate_registration') && session('duplicate_stage_id'))
             {{-- Same name + date of birth + phone already registered for this event --}}
