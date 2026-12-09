@@ -55,7 +55,7 @@ class RegistrationStageExport implements FromCollection, WithEvents, WithHeading
                 'title' => 'Mr.',
                 'first_name' => 'John',
                 'surname' => 'Doe',
-                'date_of_birth' => '01/01/1990',
+                'date_of_birth' => '30/01/1990',
                 'gender' => 'Male',
                 'phone_number' => '0248000000',
                 'marital_status' => 'Single',
@@ -129,7 +129,7 @@ class RegistrationStageExport implements FromCollection, WithEvents, WithHeading
                 }
 
                 $sheet->getComment(self::DATE_OF_BIRTH_COLUMN.'1')
-                    ->getText()->createTextRun('Enter date as dd/mm/yyyy, e.g. 01/01/1990');
+                    ->getText()->createTextRun('Enter date as dd/mm/yyyy, e.g. 30/01/1990');
                 $sheet->getComment(self::NATIONALITY_COLUMN.'1')
                     ->getText()->createTextRun('Enter the full country name, e.g. Ghana');
                 $sheet->getComment(self::RESIDENCE_COUNTRY_COLUMN.'1')
