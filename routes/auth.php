@@ -16,9 +16,9 @@ Route::middleware('guest')->group(function () {
     Route::post('login', [AuthenticatedSessionController::class, 'store']);
 });
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'write'])->group(function () {
     Route::prefix('admin')->group(function () {
-        Route::group(['middleware' => ['role:'.RolesEnum::SYSTEMADMIN->value]], function () {
+        Route::group(['middleware' => ['role:'.RolesEnum::SYSTEMADMIN->value.'|'.RolesEnum::SUPERADMIN->value]], function () {
             Route::controller(RegisteredUserController::class)->group(function () {
                 Route::get('users', 'index')->name('users');
                 Route::post('register', 'store')->name('register');

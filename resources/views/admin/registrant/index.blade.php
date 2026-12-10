@@ -96,7 +96,8 @@
                                             @endif
                                         </td>
                                         <td class="text-end text-nowrap">
-                                            @if($confirmed_registrant)
+                                            {{-- Check-in is for room staff with Write access; Registrars only view. --}}
+                                            @if($confirmed_registrant && can_write([\App\Enums\RolesEnum::SYSTEMADMIN, \App\Enums\RolesEnum::ROOMALLOCATOR, \App\Enums\RolesEnum::SUPERADMIN]))
                                                 @php $attendanceUrl = route('registrant.attendance', $registrant->id); @endphp
                                                 @if(! $checkedInAt)
                                                     <form method="POST" action="{{ $attendanceUrl }}" class="d-inline">

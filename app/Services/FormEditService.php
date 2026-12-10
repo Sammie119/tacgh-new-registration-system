@@ -12,6 +12,7 @@ use App\Models\Admin\EventVenue;
 use App\Models\Admin\Form;
 use App\Models\FinancialEpisode;
 use App\Models\User;
+use App\Services\Admin\AuthService;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
@@ -22,7 +23,7 @@ class FormEditService
      * middleware already applied to that resource's create/update routes.
      */
     private const ROLES_ALLOWED_TO_EDIT = [
-        'user' => [RolesEnum::SYSTEMADMIN],
+        'user' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
         'permission' => [RolesEnum::SYSTEMDEVELOPER],
         'role' => [RolesEnum::SYSTEMDEVELOPER],
         'dropdown_category' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
@@ -36,11 +37,12 @@ class FormEditService
 
     public static function edit($type, $id)
     {
-        FormAuthorization::guard($type, self::ROLES_ALLOWED_TO_EDIT);
+        FormAuthorization::guard($type, self::ROLES_ALLOWED_TO_EDIT, requireWrite: true);
 
         switch ($type) {
             case 'user':
                 $data['user'] = User::find($id);
+                abort_unless(AuthService::canManage($data['user']), 403, AuthService::DEVELOPER_ONLY_MESSAGE);
 
                 return view('auth.create', $data);
 

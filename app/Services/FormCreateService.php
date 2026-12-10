@@ -14,7 +14,7 @@ class FormCreateService
      * middleware already applied to that resource's create/update routes.
      */
     private const ROLES_ALLOWED_TO_CREATE = [
-        'user' => [RolesEnum::SYSTEMADMIN],
+        'user' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
         'permission' => [RolesEnum::SYSTEMDEVELOPER],
         'role' => [RolesEnum::SYSTEMDEVELOPER],
         'dropdown_category' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
@@ -29,7 +29,7 @@ class FormCreateService
 
     public static function create($type)
     {
-        FormAuthorization::guard($type, self::ROLES_ALLOWED_TO_CREATE);
+        FormAuthorization::guard($type, self::ROLES_ALLOWED_TO_CREATE, requireWrite: true);
 
         switch ($type) {
             case 'user':

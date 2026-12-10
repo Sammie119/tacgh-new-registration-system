@@ -50,6 +50,15 @@ class LoginRequest extends FormRequest
             ]);
         }
 
+        // A disabled account (User Management) can't sign in.
+        if ((int) Auth::user()->active_flag !== 1) {
+            Auth::guard('web')->logout();
+
+            throw ValidationException::withMessages([
+                'email' => 'This account has been disabled. Please contact a System Admin.',
+            ]);
+        }
+
         RateLimiter::clear($this->throttleKey());
     }
 

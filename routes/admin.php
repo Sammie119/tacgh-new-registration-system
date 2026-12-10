@@ -24,7 +24,7 @@ use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\RegistrantController;
 use Illuminate\Support\Facades\Route;
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'write'])->group(function () {
     // Picking an active event must work while the user has none.
     Route::get('/admin/choose_event', [ChooseEventController::class, 'show'])->name('event.choose');
     Route::post('/admin/choose_event', [ChooseEventController::class, 'store'])->name('event.choose.store');
@@ -84,11 +84,15 @@ Route::middleware('auth')->group(function () {
             });
         });
 
-        Route::group(['middleware' => ['role:'.RolesEnum::SYSTEMADMIN->value.'|'.RolesEnum::ROOMALLOCATOR->value.'|'.RolesEnum::SUPERADMIN->value]], function () {
+        // Registrars can look up registrants, but have no room or money actions.
+        Route::group(['middleware' => ['role:'.RolesEnum::SYSTEMADMIN->value.'|'.RolesEnum::ROOMALLOCATOR->value.'|'.RolesEnum::SUPERADMIN->value.'|'.RolesEnum::REGISTRAR->value]], function () {
             Route::controller(RegistrantController::class)->group(function () {
                 Route::get('/all_registrant', 'index')->name('all_registrant');
                 Route::get('/all_registrant/export', 'export')->name('all_registrant.export');
             });
+        });
+
+        Route::group(['middleware' => ['role:'.RolesEnum::SYSTEMADMIN->value.'|'.RolesEnum::ROOMALLOCATOR->value.'|'.RolesEnum::SUPERADMIN->value]], function () {
 
             Route::controller(AccommodationController::class)->group(function () {
                 Route::get('/accommodations/{id}', 'index')->name('accommodations');

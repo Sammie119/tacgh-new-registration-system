@@ -97,7 +97,7 @@
                                             />
                                         </td>
                                         <td style="width: 150px">
-                                            @if($eligibleCount > 0)
+                                            @if($eligibleCount > 0 && page_writable())
                                                 <form method="POST" action="{{ route('batch_room_allocation.assign') }}">
                                                     @csrf
                                                     <input type="hidden" name="batch_no" value="{{ $batch->batch_no }}">

@@ -103,8 +103,11 @@
                             });
                         }
                     },
-                    error: function() {
-                        swal("Deletion Error!", `${cap_name} could not be deleted. Please refresh the page and try again.`, {
+                    error: function(xhr) {
+                        const reason = xhr.responseJSON?.message && xhr.status === 403
+                            ? xhr.responseJSON.message
+                            : `${cap_name} could not be deleted. Please refresh the page and try again.`;
+                        swal("Deletion Error!", reason, {
                             icon: "error",
                             buttons: { confirm: { className: "btn btn-danger" } },
                         });

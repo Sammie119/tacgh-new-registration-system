@@ -17,6 +17,7 @@ use App\Models\Registrant;
 use App\Models\RegistrantStage;
 use App\Models\User;
 use App\Services\Admin\AccommodationService;
+use App\Services\Admin\AuthService;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -28,7 +29,7 @@ class FormViewService
      * middleware already applied to that resource's admin pages/routes.
      */
     private const ROLES_ALLOWED_TO_VIEW = [
-        'user_roles' => [RolesEnum::SYSTEMADMIN],
+        'user_roles' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
         'assign_permissions' => [RolesEnum::SYSTEMDEVELOPER],
         'dropdown' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
         'accommodations' => [RolesEnum::SYSTEMADMIN, RolesEnum::ROOMALLOCATOR, RolesEnum::SUPERADMIN],
@@ -42,9 +43,9 @@ class FormViewService
         'cash_payment' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
         'batch_cash_members' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
         'cash_receipt' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
-        'registrant_details' => [RolesEnum::SYSTEMADMIN, RolesEnum::ROOMALLOCATOR, RolesEnum::SUPERADMIN],
+        'registrant_details' => [RolesEnum::SYSTEMADMIN, RolesEnum::ROOMALLOCATOR, RolesEnum::SUPERADMIN, RolesEnum::REGISTRAR],
         'event_details' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
-        'batch_registrants' => [RolesEnum::SYSTEMADMIN, RolesEnum::ROOMALLOCATOR, RolesEnum::SUPERADMIN],
+        'batch_registrants' => [RolesEnum::SYSTEMADMIN, RolesEnum::ROOMALLOCATOR, RolesEnum::SUPERADMIN, RolesEnum::REGISTRAR],
     ];
 
     /** Which value the Approved select was changed to - only 1 (Disapproved) or 2 (Approved). */
@@ -63,9 +64,13 @@ class FormViewService
             case 'user_roles':
                 $user = User::find($id);
                 abort_if(! $user, 404, 'User not found.');
+                abort_unless(AuthService::canManage($user), 403, AuthService::DEVELOPER_ONLY_MESSAGE);
 
                 $data['user'] = $user->id;
-                $data['roles'] = Role::select('id', 'name')->get();
+                // Only a System Developer can give the System Developer role.
+                $data['roles'] = Role::select('id', 'name')
+                    ->when(! auth()->user()->hasRole(RolesEnum::SYSTEMDEVELOPER->value), fn ($q) => $q->where('name', '!=', RolesEnum::SYSTEMDEVELOPER->value))
+                    ->get();
                 $data['assigned_roles'] = $user->getRoleNames()->toArray();
                 $data['permissions'] = Permission::select('id', 'name')->get();
                 //                $data['assigned_permissions'] = $user->getPermissionNames()->toArray();

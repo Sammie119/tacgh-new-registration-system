@@ -1,6 +1,8 @@
 @extends('layouts.app')
 
 @section('content')
+    {{-- Money figures are for Finance, System Admin and Super Admin only. --}}
+    @php $canSeeMoney = auth()->user()->hasAnyRole([\App\Enums\RolesEnum::FINANCE->value, \App\Enums\RolesEnum::SYSTEMADMIN->value, \App\Enums\RolesEnum::SUPERADMIN->value]); @endphp
 
     <main id="main" class="main">
 
@@ -43,6 +45,7 @@
                             </div>
                         </div><!-- End Sales Card -->
 
+                        @if($canSeeMoney)
                         <!-- Revenue Card -->
                         <div class="col-xxl-4 col-md-6">
                             <div class="card info-card revenue-card">
@@ -75,6 +78,7 @@
 
                             </div>
                         </div><!-- End Revenue Card -->
+                        @endif
 
                         <!-- Customers Card -->
                         <div class="col-xxl-4 col-xl-12">
@@ -164,6 +168,7 @@
                                 </div>
                             </div>
                         </div>
+                        @if($canSeeMoney)
                         <div class="col-6">
                             <div class="card">
                                 <div class="filter">
@@ -213,6 +218,7 @@
                                 </div>
                             </div>
                         </div>
+                        @endif
                     </div>
                     {{-- Registrations per day --}}
                     <div class="row">
@@ -229,6 +235,7 @@
                             </div>
                         </div>
 
+                        @if($canSeeMoney)
                         {{-- Money collected vs expected --}}
                         <div class="col-md-6">
                             <div class="card">
@@ -242,6 +249,8 @@
                                 </div>
                             </div>
                         </div>
+
+                        @endif
 
                         {{-- Bed occupancy gauge --}}
                         <div class="col-md-6">

@@ -289,6 +289,7 @@ class ReportDemographicsTest extends TestCase
         DB::disableQueryLog();
 
         $response->assertOk();
-        $this->assertLessThan(10, $queryCount, "Expected a small, constant number of queries, got {$queryCount} for 15 rows.");
+        // 11: the header's Read-only badge adds one fixed query to every admin page.
+        $this->assertLessThan(11, $queryCount, "Expected a small, constant number of queries, got {$queryCount} for 15 rows.");
     }
 }

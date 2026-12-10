@@ -2,6 +2,7 @@
 
 namespace App\Services\Admin;
 
+use App\Enums\RolesEnum;
 use App\Models\Admin\AssignPermissionToRole;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -11,6 +12,19 @@ use Spatie\Permission\Models\Role;
 
 class AuthService
 {
+    public const DEVELOPER_ONLY_MESSAGE = 'Only a System Developer can manage System Developer accounts or give that role.';
+
+    /**
+     * System Developer accounts, and the role itself, are managed only by a
+     * System Developer - so a System Admin or Super Admin can't make
+     * themselves one, or change or remove one.
+     */
+    public static function canManage(?User $target): bool
+    {
+        return ! $target?->hasRole(RolesEnum::SYSTEMDEVELOPER->value)
+            || (bool) auth()->user()?->hasRole(RolesEnum::SYSTEMDEVELOPER->value);
+    }
+
     public function index()
     {
         $data['users'] = User::where('id', '!=', 1)->orderByDesc('created_at')->get();
@@ -52,6 +66,9 @@ class AuthService
         if (! $record) {
             return redirect(route('users', absolute: false))->with('error', 'User not found!!!');
         }
+        if (! self::canManage($record)) {
+            return redirect(route('users', absolute: false))->with('error', self::DEVELOPER_ONLY_MESSAGE);
+        }
 
         $results = $record->update(
             [
@@ -87,6 +104,9 @@ class AuthService
     public static function delete($id)
     {
         $record = User::find($id);
+        if ($record && ! self::canManage($record)) {
+            return 0;
+        }
         if ($record) {
             activity('user-management')
                 ->causedBy(auth()->user())
@@ -108,6 +128,10 @@ class AuthService
         $user = User::find($data['id']);
         if (! $user) {
             return redirect(route('users', absolute: false))->with('error', 'User not found!!!');
+        }
+        $givesDeveloper = in_array(RolesEnum::SYSTEMDEVELOPER->value, (array) $data['roles'], true);
+        if (! self::canManage($user) || ($givesDeveloper && ! auth()->user()?->hasRole(RolesEnum::SYSTEMDEVELOPER->value))) {
+            return redirect(route('users', absolute: false))->with('error', self::DEVELOPER_ONLY_MESSAGE);
         }
 
         $user->syncRoles($data['roles']);

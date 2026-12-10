@@ -29,6 +29,14 @@
                 </li><!-- End Search Icon-->
             @endif
 
+            @if($readOnly)
+                <li class="nav-item pe-2">
+                    <span class="badge rounded-pill bg-secondary py-2 px-3" title="You can view pages but not change anything. Ask a System Admin for write access.">
+                        <i class="bi bi-eye"></i> Read-only
+                    </span>
+                </li>
+            @endif
+
             {{-- Active event: every page works on this event. --}}
             <li class="nav-item dropdown pe-2" id="activeEventNav">
                 <a class="nav-link d-flex align-items-center gap-1 {{ $switchableEvents->isNotEmpty() ? 'dropdown-toggle' : '' }}" href="#"

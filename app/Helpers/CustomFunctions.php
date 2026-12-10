@@ -1,11 +1,11 @@
 <?php
 
+use App\Enums\RolesEnum;
 use App\Exceptions\NoActiveEventException;
 use App\Models\Admin\Accommodation;
 use App\Models\Admin\AccommodationBlock;
 use App\Models\Admin\AccommodationRoom;
 use App\Models\Admin\AssignedRoomEpisode;
-use App\Models\Admin\AssignPermissionToRole;
 use App\Models\Admin\Country;
 use App\Models\Admin\Dropdown;
 use App\Models\Admin\Event;
@@ -16,7 +16,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Session;
 use Spatie\Permission\Models\Permission;
-use Spatie\Permission\Models\Role;
 
 if (! function_exists('get_logged_in_user_id')) {
     function get_logged_in_user_id(): int
@@ -74,26 +73,42 @@ if (! function_exists('use_roles_sidebar')) {
     }
 }
 
-if (! function_exists('get_assigned_role_to_permission')) {
-    function get_assigned_role_to_permission($role_name)
+if (! function_exists('can_write')) {
+    /**
+     * Whether the logged-in user has Write access - for the given roles, or
+     * through any of their roles when none are given.
+     */
+    function can_write(?array $roles = null): bool
     {
-        $role = auth()->user()->hasRole($role_name->value);
-
-        $get_role = Role::where('name', $role_name->value)->first();
-
-        if (! $get_role) {
+        $user = auth()->user();
+        if (! $user) {
             return false;
         }
 
-        if ($role) {
-            $get_assigned = AssignPermissionToRole::where(['user_id' => get_logged_in_user_id(), 'role_id' => $get_role->id])->first();
+        return $roles === null ? $user->canWriteAnywhere() : $user->canWriteAs(array_map(fn ($r) => $r instanceof RolesEnum ? $r->value : $r, $roles));
+    }
+}
 
-            $get_permission = $get_assigned && Permission::find($get_assigned->permission_id)?->name === 'Write';
-        } else {
-            $get_permission = $get_role->hasPermissionTo('Write');
+if (! function_exists('page_writable')) {
+    /**
+     * Whether the logged-in user may change things on the current page: Write
+     * on one of the roles its route allows (any role for the shared
+     * /execute_form loader). Pages with no role, like the profile, are.
+     */
+    function page_writable(): bool
+    {
+        $user = auth()->user();
+        if (! $user) {
+            return false;
         }
 
-        return $get_permission;
+        $request = request();
+        $roles = \App\Http\Middleware\EnsureWriteAccess::routeRoles($request);
+        if ($roles) {
+            return $user->canWriteAs($roles);
+        }
+
+        return str_starts_with($request->path(), 'execute_form') ? $user->canWriteAnywhere() : true;
     }
 }
 

@@ -79,7 +79,7 @@ class AppFolderNullGuardTest extends TestCase
     public function test_assigning_permissions_to_a_nonexistent_role_fails_gracefully(): void
     {
         $user = $this->systemDeveloper();
-        $permission = Permission::create(['name' => 'Write']);
+        $permission = Permission::firstOrCreate(['name' => 'Write']);
 
         $response = $this->actingAs($user)->put(route('assign_permissions'), [
             'id' => 999999, 'permissions' => [$permission->name],
@@ -123,7 +123,7 @@ class AppFolderNullGuardTest extends TestCase
     {
         $admin = $this->systemAdmin();
         $role = Role::create(['name' => 'Some Role']);
-        $permission = Permission::create(['name' => 'Write']);
+        $permission = Permission::firstOrCreate(['name' => 'Write']);
 
         $response = $this->actingAs($admin)->post(route('user_roles'), [
             'id' => 999999, 'roles' => [$role->name], 'permissions' => [$permission->name],
@@ -139,7 +139,7 @@ class AppFolderNullGuardTest extends TestCase
         $target = User::factory()->create();
         $realRole = Role::create(['name' => 'Real Role']);
         $extraRole = Role::create(['name' => 'Extra Role']);
-        $realPermission = Permission::create(['name' => 'Write']);
+        $realPermission = Permission::firstOrCreate(['name' => 'Write']);
 
         // Two roles submitted but only one permission — the second role has
         // no corresponding permissions[$key] entry, which used to crash via

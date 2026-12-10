@@ -155,12 +155,14 @@
                                     </div>
                                     <div class="col-4">
                                         <div class="col-8 text-center">
+                                            @writable
                                             <x-button
                                                 type='submit'
                                                 class="btn-success btn-round"
                                                 icon="bi bi-save2"
                                                 name="Submit"
                                             />
+                                            @endwritable
                                         </div>
                                     </div>
 
@@ -175,6 +177,7 @@
 
                 <div class="col-lg-4">
 
+                    @writable
                     <div class="card">
                         <div class="card-body">
                             <h5 class="card-title">Add Roommate here</h5>
@@ -219,6 +222,7 @@
                             </form>
                         </div>
                     </div>
+                    @endwritable
 
                 </div>
 

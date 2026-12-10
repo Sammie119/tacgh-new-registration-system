@@ -109,7 +109,7 @@
                                     </td>
                                     <td class="small text-nowrap">{{ $attempt->last_checked_at?->diffForHumans() ?? 'Not yet' }}</td>
                                     <td class="text-end">
-                                        @if($attempt->status !== PaymentAttempt::PAID)
+                                        @if($attempt->status !== PaymentAttempt::PAID && page_writable())
                                             <form method="POST" action="{{ route('payment_attempts.check', $attempt) }}" class="d-inline">
                                                 @csrf
                                                 <button type="submit" class="btn btn-sm btn-outline-primary text-nowrap" title="Ask Paystack about this checkout now">

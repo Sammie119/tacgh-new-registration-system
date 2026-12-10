@@ -99,15 +99,15 @@
                                         These registrants have a <strong>0.00 fee</strong>. Approve them here, then assign their rooms from
                                         <strong>Room Allocation</strong> or <strong>Batch Room Allocation</strong>.
                                     </div>
-                                    @if($nofee_uncleared > 0)
+                                    @if($nofee_uncleared > 0 && page_writable())
                                         <button type="button" class="btn btn-sm btn-success" data-bs-toggle="collapse" data-bs-target="#clearAllNoFee">
                                             <i class="bi bi-check2-all"></i> Clear all ({{ $nofee_uncleared }})
                                         </button>
-                                    @else
+                                    @elseif($nofee_uncleared == 0)
                                         <span class="badge bg-success">All cleared</span>
                                     @endif
                                 </div>
-                                @if($nofee_uncleared > 0)
+                                @if($nofee_uncleared > 0 && page_writable())
                                     <div class="collapse mb-3" id="clearAllNoFee">
                                         <form method="POST" action="{{ route('financial_clearance.no_fee') }}" class="card card-body py-2 mb-0 d-flex flex-row flex-wrap align-items-center gap-2"
                                               onsubmit="this.querySelector('button[type=submit]').disabled = true">
@@ -164,6 +164,7 @@
                                             @else
                                                 <select class="form-select form-select-sm"
                                                         data-reg-id="{{ $finance->id }}"
+                                                        @unless(page_writable()) disabled title="Read-only access" @endunless
                                                         onchange="openClearanceModal(this)">
                                                     <option value="1" @if($approved !== 2) selected @endif>Disapproved</option>
                                                     <option value="2" @if($approved === 2) selected @endif>Approved</option>

@@ -15,6 +15,8 @@ use App\Http\Controllers\Admin\PermissionController;
 use App\Http\Controllers\Admin\PromotionController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Auth\RegisteredUserController;
+use App\Models\User;
+use App\Services\Admin\AuthService;
 
 class FormDeleteService
 {
@@ -23,7 +25,7 @@ class FormDeleteService
      * middleware already applied to that resource's create/update routes.
      */
     private const ROLES_ALLOWED_TO_DELETE = [
-        'user' => [RolesEnum::SYSTEMADMIN],
+        'user' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
         'permission' => [RolesEnum::SYSTEMDEVELOPER],
         'role' => [RolesEnum::SYSTEMDEVELOPER],
         'dropdown_category' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
@@ -40,10 +42,12 @@ class FormDeleteService
 
     public static function delete($type, $id)
     {
-        FormAuthorization::guard($type, self::ROLES_ALLOWED_TO_DELETE);
+        FormAuthorization::guard($type, self::ROLES_ALLOWED_TO_DELETE, requireWrite: true);
 
         switch ($type) {
             case 'user':
+                abort_unless(AuthService::canManage(User::find($id)), 403, AuthService::DEVELOPER_ONLY_MESSAGE);
+
                 return RegisteredUserController::destroy($id);
 
             case 'permission':

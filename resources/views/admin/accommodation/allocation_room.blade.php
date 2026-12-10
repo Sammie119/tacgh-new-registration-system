@@ -85,7 +85,7 @@
                                                 title="Add Block"
                                                 style="padding: 6px 10px 6px 10px"
                                             />
-                                            @if(use_roles_sidebar(RolesEnum::SYSTEMDEVELOPER) || use_roles_sidebar(RolesEnum::SYSTEMADMIN) || use_roles_sidebar(RolesEnum::SUPERADMIN))
+                                            @if(use_roles_sidebar(RolesEnum::SYSTEMADMIN) || use_roles_sidebar(RolesEnum::ROOMALLOCATOR) || use_roles_sidebar(RolesEnum::SUPERADMIN))
                                                 <x-button
                                                     type='button'
                                                     class="btn-icon btn-primary btn-sm"
@@ -99,7 +99,7 @@
                                                     title="Edit"
                                                 />
                                             @endif
-                                            @if(use_roles_sidebar(RolesEnum::SYSTEMDEVELOPER) || use_roles_sidebar(RolesEnum::SYSTEMADMIN))
+                                            @if(use_roles_sidebar(RolesEnum::SYSTEMADMIN) || use_roles_sidebar(RolesEnum::ROOMALLOCATOR) || use_roles_sidebar(RolesEnum::SUPERADMIN))
                                                 <x-button
                                                     type='button'
                                                     class="btn-icon btn-danger btn-sm"

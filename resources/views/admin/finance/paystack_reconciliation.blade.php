@@ -89,7 +89,7 @@
                                         <td class="text-end">{{ number_format($tx['amount'], 2) }}</td>
                                         <td class="small">{{ $tx['attempt'] ? PaymentAttempt::STATUSES[$tx['attempt']->status] ?? $tx['attempt']->status : 'None' }}</td>
                                         <td class="text-end">
-                                            @if($tx['attempt'])
+                                            @if($tx['attempt'] && page_writable())
                                                 <form method="POST" action="{{ route('paystack_reconciliation.record') }}">
                                                     @csrf
                                                     <input type="hidden" name="reference" value="{{ $tx['reference'] }}">

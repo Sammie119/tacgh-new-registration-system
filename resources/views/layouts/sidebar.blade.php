@@ -16,13 +16,16 @@
 
         <li class="nav-heading">Menu</li>
 
-        @if(use_roles_sidebar(RolesEnum::ROOMALLOCATOR) || use_roles_sidebar(RolesEnum::SYSTEMADMIN) || use_roles_sidebar(RolesEnum::SUPERADMIN))
+        @if(use_roles_sidebar(RolesEnum::ROOMALLOCATOR) || use_roles_sidebar(RolesEnum::SYSTEMADMIN) || use_roles_sidebar(RolesEnum::SUPERADMIN) || use_roles_sidebar(RolesEnum::REGISTRAR))
             <x-menu-main
                 title="All Registrants"
                 route="all_registrant"
                 type="single"
                 icon="bi bi-people"
             />
+        @endif
+
+        @if(use_roles_sidebar(RolesEnum::ROOMALLOCATOR) || use_roles_sidebar(RolesEnum::SYSTEMADMIN) || use_roles_sidebar(RolesEnum::SUPERADMIN))
 
             <x-menu-main
                 title="Room Allocation"
@@ -90,14 +93,22 @@
             </x-menu-main>
         @endif
 
-        @if(use_roles_sidebar(RolesEnum::SYSTEMDEVELOPER) || use_roles_sidebar(RolesEnum::SYSTEMADMIN) || use_roles_sidebar(RolesEnum::SUPERADMIN))
+        {{-- Each link shows only to the roles its page allows (routes/admin.php, routes/auth.php). --}}
+        @php
+            $isSetupAdmin = use_roles_sidebar(RolesEnum::SYSTEMADMIN) || use_roles_sidebar(RolesEnum::SUPERADMIN);
+            $isDeveloper = use_roles_sidebar(RolesEnum::SYSTEMDEVELOPER);
+        @endphp
+
+        @if($isSetupAdmin)
             <x-menu-main
                 title="Forms"
                 route="forms"
                 type="single"
                 icon="bi bi-journal-text"
             />
+        @endif
 
+        @if($isSetupAdmin || $isDeveloper)
             <x-menu-main
                 title="System Admin"
                 type="multi"
@@ -105,7 +116,7 @@
                 id="sys-admin-nav"
                 :routes_array="['users', 'venues', 'events', 'roles', 'permissions', 'categories', 'accommodations', 'room', 'downloads', 'audit_log']"
             >
-                @if(use_roles_sidebar(RolesEnum::SYSTEMDEVELOPER))
+                @if($isSetupAdmin)
                     <x-menu-item route="users" title="User Management" />
 
                     <x-menu-item route="venues" title="Venue Setup" />
@@ -113,12 +124,11 @@
                     <x-menu-item route="events" title="Events" />
 
                     <x-menu-item route="categories" title="Lookups" />
+
+                    <x-menu-item route="downloads" title="Downloads" />
                 @endif
 
-                <x-menu-item route="downloads" title="Downloads" />
-
-                @if(use_roles_sidebar(RolesEnum::SYSTEMDEVELOPER))
-
+                @if($isDeveloper)
                     <x-menu-item route="roles" title="Roles" />
 
                     <x-menu-item route="permissions" title="Permissions" />
