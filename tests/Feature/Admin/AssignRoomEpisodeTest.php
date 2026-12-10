@@ -61,6 +61,7 @@ class AssignRoomEpisodeTest extends TestCase
             'total_occupants' => 2,
             'prefix' => 'R',
             'suffix' => '',
+            'assign' => 1,
             'created_by' => 1,
             'updated_by' => 1,
         ]);

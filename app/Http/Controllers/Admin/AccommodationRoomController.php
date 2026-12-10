@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Admin\AccommodationRoom;
 use App\Services\Admin\AccommodationService;
 use Illuminate\Http\Request;
 
@@ -35,6 +36,10 @@ class AccommodationRoomController extends Controller
      */
     public function show($id)
     {
+        if ($refused = $this->refuseIfBlocked($id)) {
+            return $refused;
+        }
+
         return $this->accommodationService->accommodationRoomShow($id);
     }
 
@@ -43,6 +48,10 @@ class AccommodationRoomController extends Controller
      */
     public function update(Request $request, $id)
     {
+        if ($refused = $this->refuseIfBlocked($id)) {
+            return $refused;
+        }
+
         $request->validate([
             'name' => 'nullable|string|max:255',
             'prefix' => 'nullable|string|max:20',
@@ -61,5 +70,17 @@ class AccommodationRoomController extends Controller
         $request['id'] = $id;
 
         return $this->accommodationService->accommodationRoomUpdate($request->all());
+    }
+
+    /** A blocked room opens only for a Super Admin or System Developer. */
+    private function refuseIfBlocked($id)
+    {
+        $room = AccommodationRoom::find($id);
+
+        if ($room && ! $room->canBeOpenedBy(auth()->user())) {
+            return back()->with('error', AccommodationRoom::BLOCKED_MESSAGE);
+        }
+
+        return null;
     }
 }

@@ -207,11 +207,20 @@ class RoomAllocationFixesTest extends TestCase
         $this->assertSame($womenOnly->id, (int) $ama->fresh()->room_no);
     }
 
-    public function test_blocked_rooms_can_still_be_filled_by_hand(): void
+    public function test_only_a_super_admin_or_system_developer_can_fill_a_blocked_room_by_hand(): void
     {
-        // "Blocked" keeps a room out of automatic allocation only; staff
-        // place people in those rooms manually.
-        $this->add($this->person('Kwame'), $this->room(assign: 0))->assertSessionHas('success');
+        $blocked = $this->room(assign: 0);
+        $kwame = $this->person('Kwame');
+
+        $this->add($kwame, $blocked)->assertSessionHas('error', AccommodationRoom::BLOCKED_MESSAGE);
+        $this->assertNull($kwame->fresh()->room_no);
+
+        $superAdmin = User::factory()->create(['event_id' => $this->event->id]);
+        $superAdmin->assignRole(Role::firstOrCreate(['name' => RolesEnum::SUPERADMIN->value]));
+        $this->actingAs($superAdmin)->from(route('room', $blocked->id))->post(route('add_roommate'), [
+            'room_id' => $blocked->id, 'event_id' => $this->event->id, 'registration_no' => $kwame->registration_no,
+        ])->assertSessionHas('success');
+        $this->assertSame($blocked->id, (int) $kwame->fresh()->room_no);
     }
 
     public function test_transfer_moves_the_person_and_their_record(): void

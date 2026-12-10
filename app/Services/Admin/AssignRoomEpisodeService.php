@@ -185,8 +185,11 @@ class AssignRoomEpisodeService
         if ($venueId && (int) $room->resident?->venue_id !== (int) $venueId) {
             return [null, "$roomName is not at this event's venue."];
         }
-        // "Blocked" (assign = 0) only keeps a room out of automatic
-        // allocation; staff fill those rooms by hand, so it isn't checked here.
+        // Automatic allocation skips blocked rooms; by hand, only a Super
+        // Admin or System Developer may put people in one.
+        if (! $room->canBeOpenedBy(auth()->user())) {
+            return [null, AccommodationRoom::BLOCKED_MESSAGE];
+        }
 
         // Same mapping as RoomAllocationPipe: gender lookup 3 is Male.
         $personGender = (int) $registrant->stage?->gender === 3 ? 'M' : 'F';
