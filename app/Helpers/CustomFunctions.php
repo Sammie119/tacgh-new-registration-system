@@ -112,6 +112,25 @@ if (! function_exists('page_writable')) {
     }
 }
 
+if (! function_exists('can_open_route')) {
+    /** Whether the logged-in user holds a role the named route allows (true when it asks for none). */
+    function can_open_route(string $name): bool
+    {
+        $user = auth()->user();
+        $route = \Illuminate\Support\Facades\Route::getRoutes()->getByName($name);
+        if (! $user || ! $route) {
+            return false;
+        }
+
+        $roles = collect($route->gatherMiddleware())
+            ->filter(fn ($m) => is_string($m) && str_starts_with($m, 'role:'))
+            ->flatMap(fn ($m) => explode('|', explode(',', substr($m, 5))[0]))
+            ->all();
+
+        return ! $roles || $user->hasAnyRole($roles);
+    }
+}
+
 if (! function_exists('get_active_flag')) {
     function get_active_flag($active_flag)
     {

@@ -70,7 +70,9 @@
                             </li>
                         @endforeach
                         <li><hr class="dropdown-divider"></li>
+                        @if(auth()->user()->hasRole(\App\Enums\RolesEnum::SYSTEMADMIN->value))
                         <li><a class="dropdown-item d-flex align-items-center" href="{{ route('events') }}"><i class="bi bi-gear"></i><span>Manage events</span></a></li>
+                        @endif
                     </ul>
                 @endif
             </li><!-- End Active Event -->

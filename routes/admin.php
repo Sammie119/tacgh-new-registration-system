@@ -34,7 +34,8 @@ Route::middleware(['auth', 'write'])->group(function () {
             Route::get('/dashboard', 'index')->middleware(['verified'])->name('dashboard');
         });
 
-        Route::group(['middleware' => ['role:'.RolesEnum::SYSTEMADMIN->value.'|'.RolesEnum::SUPERADMIN->value]], function () {
+        // System Admin menu (setup): System Admin only - not Super Admin.
+        Route::group(['middleware' => ['role:'.RolesEnum::SYSTEMADMIN->value]], function () {
             Route::controller(DropdownController::class)->group(function () {
                 Route::get('/categories', 'indexCategory')->name('categories');
                 Route::post('/category', 'storeCategory')->name('category');
@@ -48,7 +49,6 @@ Route::middleware(['auth', 'write'])->group(function () {
                 Route::get('/events', 'index')->name('events');
                 Route::post('/event', 'store')->name('event');
                 Route::put('/event', 'update')->name('event');
-                Route::post('/event/switch', 'switch')->name('event.switch');
             });
 
             Route::controller(EventVenueController::class)->group(function () {
@@ -70,6 +70,11 @@ Route::middleware(['auth', 'write'])->group(function () {
                 Route::post('/download', 'store')->name('download');
                 Route::put('/download', 'update')->name('download');
             });
+
+        });
+
+        Route::group(['middleware' => ['role:'.RolesEnum::SYSTEMADMIN->value.'|'.RolesEnum::SUPERADMIN->value]], function () {
+            Route::post('/event/switch', [EventController::class, 'switch'])->name('event.switch');
 
             Route::controller(FormController::class)->group(function () {
                 Route::get('/forms', 'index')->name('forms');

@@ -23,16 +23,16 @@ class FormEditService
      * middleware already applied to that resource's create/update routes.
      */
     private const ROLES_ALLOWED_TO_EDIT = [
-        'user' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
+        'user' => [RolesEnum::SYSTEMADMIN],
         'permission' => [RolesEnum::SYSTEMDEVELOPER],
         'role' => [RolesEnum::SYSTEMDEVELOPER],
-        'dropdown_category' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
-        'venue' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
-        'event' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
+        'dropdown_category' => [RolesEnum::SYSTEMADMIN],
+        'venue' => [RolesEnum::SYSTEMADMIN],
+        'event' => [RolesEnum::SYSTEMADMIN],
         'resident' => [RolesEnum::SYSTEMADMIN, RolesEnum::ROOMALLOCATOR, RolesEnum::SUPERADMIN],
         'forms' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
         'financial_entry' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
-        'downloads' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
+        'downloads' => [RolesEnum::SYSTEMADMIN],
     ];
 
     public static function edit($type, $id)

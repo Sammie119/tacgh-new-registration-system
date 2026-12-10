@@ -14,15 +14,15 @@ class FormCreateService
      * middleware already applied to that resource's create/update routes.
      */
     private const ROLES_ALLOWED_TO_CREATE = [
-        'user' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
+        'user' => [RolesEnum::SYSTEMADMIN],
         'permission' => [RolesEnum::SYSTEMDEVELOPER],
         'role' => [RolesEnum::SYSTEMDEVELOPER],
-        'dropdown_category' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
-        'venue' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
-        'event' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
+        'dropdown_category' => [RolesEnum::SYSTEMADMIN],
+        'venue' => [RolesEnum::SYSTEMADMIN],
+        'event' => [RolesEnum::SYSTEMADMIN],
         'forms' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
         'financial_entry' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
-        'downloads' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
+        'downloads' => [RolesEnum::SYSTEMADMIN],
         'online_payment_correction' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
         'batch_cash_payment' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
     ];

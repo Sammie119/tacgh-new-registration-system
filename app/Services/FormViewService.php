@@ -29,14 +29,14 @@ class FormViewService
      * middleware already applied to that resource's admin pages/routes.
      */
     private const ROLES_ALLOWED_TO_VIEW = [
-        'user_roles' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
+        'user_roles' => [RolesEnum::SYSTEMADMIN],
         'assign_permissions' => [RolesEnum::SYSTEMDEVELOPER],
-        'dropdown' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
+        'dropdown' => [RolesEnum::SYSTEMADMIN],
         'accommodations' => [RolesEnum::SYSTEMADMIN, RolesEnum::ROOMALLOCATOR, RolesEnum::SUPERADMIN],
         'blocks_setup' => [RolesEnum::SYSTEMADMIN, RolesEnum::ROOMALLOCATOR, RolesEnum::SUPERADMIN],
         'generate_rooms' => [RolesEnum::SYSTEMADMIN, RolesEnum::ROOMALLOCATOR, RolesEnum::SUPERADMIN],
-        'fees' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
-        'promotions' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
+        'fees' => [RolesEnum::SYSTEMADMIN],
+        'promotions' => [RolesEnum::SYSTEMADMIN],
         'financial_clearance' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
         'registrant_clearance' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
         'payment_history' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
@@ -44,7 +44,7 @@ class FormViewService
         'batch_cash_members' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
         'cash_receipt' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
         'registrant_details' => [RolesEnum::SYSTEMADMIN, RolesEnum::ROOMALLOCATOR, RolesEnum::SUPERADMIN, RolesEnum::REGISTRAR],
-        'event_details' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
+        'event_details' => [RolesEnum::SYSTEMADMIN],
         'batch_registrants' => [RolesEnum::SYSTEMADMIN, RolesEnum::ROOMALLOCATOR, RolesEnum::SUPERADMIN, RolesEnum::REGISTRAR],
     ];
 

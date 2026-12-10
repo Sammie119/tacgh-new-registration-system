@@ -45,7 +45,7 @@ class PromotionServiceTest extends TestCase
 
     public function test_an_admin_can_view_the_promotions_form(): void
     {
-        $admin = $this->userWithRole(RolesEnum::SUPERADMIN);
+        $admin = $this->userWithRole(RolesEnum::SYSTEMADMIN);
         $event = $this->createEvent();
         Promotion::create([
             'event_id' => $event->id, 'name' => 'Early Bird', 'applies_to' => 'both',
@@ -77,7 +77,7 @@ class PromotionServiceTest extends TestCase
 
     public function test_an_admin_can_create_a_promotion(): void
     {
-        $admin = $this->userWithRole(RolesEnum::SUPERADMIN);
+        $admin = $this->userWithRole(RolesEnum::SYSTEMADMIN);
         $event = $this->createEvent();
 
         $response = $this->actingAs($admin)->post('/admin/promotions', [
@@ -93,7 +93,7 @@ class PromotionServiceTest extends TestCase
 
     public function test_an_admin_can_update_an_existing_promotion(): void
     {
-        $admin = $this->userWithRole(RolesEnum::SUPERADMIN);
+        $admin = $this->userWithRole(RolesEnum::SYSTEMADMIN);
         $event = $this->createEvent();
         $promotion = Promotion::create([
             'event_id' => $event->id, 'name' => 'Early Bird', 'applies_to' => 'both',
@@ -114,7 +114,7 @@ class PromotionServiceTest extends TestCase
 
     public function test_creating_an_overlapping_promotion_for_the_same_event_is_rejected(): void
     {
-        $admin = $this->userWithRole(RolesEnum::SUPERADMIN);
+        $admin = $this->userWithRole(RolesEnum::SYSTEMADMIN);
         $event = $this->createEvent();
         Promotion::create([
             'event_id' => $event->id, 'name' => 'Early Bird', 'applies_to' => 'both',
@@ -136,7 +136,7 @@ class PromotionServiceTest extends TestCase
 
     public function test_a_non_overlapping_promotion_for_the_same_event_is_accepted(): void
     {
-        $admin = $this->userWithRole(RolesEnum::SUPERADMIN);
+        $admin = $this->userWithRole(RolesEnum::SYSTEMADMIN);
         $event = $this->createEvent();
         Promotion::create([
             'event_id' => $event->id, 'name' => 'Early Bird', 'applies_to' => 'both',
@@ -174,7 +174,7 @@ class PromotionServiceTest extends TestCase
 
     public function test_an_admin_can_delete_a_promotion(): void
     {
-        $admin = $this->userWithRole(RolesEnum::SUPERADMIN);
+        $admin = $this->userWithRole(RolesEnum::SYSTEMADMIN);
         $event = $this->createEvent();
         $promotion = Promotion::create([
             'event_id' => $event->id, 'name' => 'Early Bird', 'applies_to' => 'both',

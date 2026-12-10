@@ -14,9 +14,9 @@ class NullGuardRegressionTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function adminUser(): User
+    private function adminUser(RolesEnum $as = RolesEnum::SUPERADMIN): User
     {
-        $role = Role::create(['name' => RolesEnum::SUPERADMIN->value]);
+        $role = Role::create(['name' => $as->value]);
         $user = User::factory()->create();
         $user->assignRole($role);
 
@@ -48,7 +48,8 @@ class NullGuardRegressionTest extends TestCase
 
     public function test_updating_a_nonexistent_venue_fails_gracefully(): void
     {
-        $user = $this->adminUser();
+        // Venue Setup is in the System Admin menu: System Admin only.
+        $user = $this->adminUser(RolesEnum::SYSTEMADMIN);
 
         $response = $this->actingAs($user)->put(route('venue'), [
             'id' => 999999,

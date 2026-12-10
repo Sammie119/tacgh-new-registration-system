@@ -23,7 +23,11 @@
                                             <h6>Goto</h6>
                                         </li>
 
+                                        @if(can_open_route('all_registrant'))
+
                                         <li><a class="dropdown-item" href="{{ route('all_registrant') }}">Registrants</a></li>
+
+                                        @endif
                                     </ul>
                                 </div>
 
@@ -57,8 +61,14 @@
                                             <h6>Goto</h6>
                                         </li>
 
+                                        @if(can_open_route('payments'))
+
                                         <li><a class="dropdown-item" href="{{ route('payments') }}">Online Payments</a></li>
+
+                                        @endif
+                                        @if(can_open_route('financial_entries'))
                                         <li><a class="dropdown-item" href="{{ route('financial_entries') }}">Financial Entries</a></li>
+                                        @endif
                                     </ul>
                                 </div>
 
@@ -92,7 +102,11 @@
                                             <h6>Goto</h6>
                                         </li>
 
+                                        @if(can_open_route('allocate_room'))
+
                                         <li><a class="dropdown-item" href="{{ route('allocate_room') }}">Rooms</a></li>
+
+                                        @endif
                                     </ul>
                                 </div>
 
@@ -130,7 +144,11 @@
                                             <h6>Goto</h6>
                                         </li>
 
+                                        @if(can_open_route('all_registrant'))
+
                                         <li><a class="dropdown-item" href="{{ route('all_registrant') }}">Registration</a></li>
+
+                                        @endif
                                     </ul>
                                 </div>
                                 <div class="card-body">
@@ -178,8 +196,14 @@
                                             <h6>Goto</h6>
                                         </li>
 
+                                        @if(can_open_route('payments'))
+
                                         <li><a class="dropdown-item" href="{{ route('payments') }}">Online Payments</a></li>
+
+                                        @endif
+                                        @if(can_open_route('financial_entries'))
                                         <li><a class="dropdown-item" href="{{ route('financial_entries') }}">Financial Entries</a></li>
+                                        @endif
                                     </ul>
                                 </div>
 
@@ -261,7 +285,9 @@
                                     <div id="bedsChart" data-percent="{{ $bedPercent }}"></div>
                                     <div class="text-center small text-muted">
                                         {{ number_format($beds_in_use) }} of {{ number_format($total_beds) }} beds in use
-                                        · <a href="{{ route('occupancy_report') }}">Occupancy report</a>
+                                        @if(can_open_route('occupancy_report'))
+                                            · <a href="{{ route('occupancy_report') }}">Occupancy report</a>
+                                        @endif
                                     </div>
                                 </div>
                             </div>
@@ -325,7 +351,11 @@
                                     <h6>Goto</h6>
                                 </li>
 
+                                @if(can_open_route('downloads'))
+
                                 <li><a class="dropdown-item" href="{{ route('downloads') }}">Downloads</a></li>
+
+                                @endif
                             </ul>
                         </div>
 

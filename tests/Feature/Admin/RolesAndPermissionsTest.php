@@ -134,18 +134,37 @@ class RolesAndPermissionsTest extends TestCase
 
     // ---- User management ----
 
-    public function test_a_super_admin_can_manage_users(): void
+    public function test_a_system_admin_can_manage_users(): void
     {
-        $superAdmin = $this->userWith([RolesEnum::SUPERADMIN->value => 'Write']);
+        $admin = $this->userWith([RolesEnum::SYSTEMADMIN->value => 'Write']);
         $target = $this->userWith([RolesEnum::FINANCE->value => null]);
         Role::firstOrCreate(['name' => RolesEnum::ROOMALLOCATOR->value]);
 
-        $this->actingAs($superAdmin)->get(route('users'))->assertOk();
-        $this->actingAs($superAdmin)->post(route('user_roles'), [
+        $this->actingAs($admin)->get(route('users'))->assertOk();
+        $this->actingAs($admin)->post(route('user_roles'), [
             'id' => $target->id, 'roles' => [RolesEnum::ROOMALLOCATOR->value], 'permissions' => ['Write'],
         ])->assertSessionHas('success');
 
         $this->assertTrue($target->fresh()->hasRole(RolesEnum::ROOMALLOCATOR->value));
+    }
+
+    public function test_a_super_admin_cannot_reach_the_system_admin_menu(): void
+    {
+        $superAdmin = $this->userWith([RolesEnum::SUPERADMIN->value => 'Write']);
+        $this->actingAs($superAdmin);
+
+        foreach (['users', 'events', 'venues', 'categories', 'downloads'] as $page) {
+            $this->get(route($page))->assertForbidden();
+        }
+        $this->post(route('user_roles'), ['id' => $superAdmin->id, 'roles' => ['x'], 'permissions' => ['Write']])->assertForbidden();
+        $this->get('/execute_form/create/event')->assertForbidden();
+        $this->get("/execute_form/view/fees/{$this->event->id}")->assertForbidden();
+
+        // Everything outside that menu still works.
+        $this->get(route('forms'))->assertOk();
+        $this->get(route('tokens_report'))->assertOk();
+        $this->get(route('all_registrant'))->assertOk();
+        $this->post(route('event.switch'), ['event_id' => $this->event->id])->assertSessionMissing('errors');
     }
 
     public function test_only_a_system_developer_can_give_the_system_developer_role(): void
@@ -174,11 +193,11 @@ class RolesAndPermissionsTest extends TestCase
     public function test_a_system_developer_account_cannot_be_changed_or_deleted_by_others(): void
     {
         $developer = $this->userWith([RolesEnum::SYSTEMDEVELOPER->value => 'Write']);
-        $superAdmin = $this->userWith([RolesEnum::SUPERADMIN->value => 'Write']);
+        $admin = $this->userWith([RolesEnum::SYSTEMADMIN->value => 'Write']);
 
-        $this->actingAs($superAdmin)->put(route('register'), ['id' => $developer->id, 'name' => 'Changed', 'email' => 'changed@example.com'])
+        $this->actingAs($admin)->put(route('register'), ['id' => $developer->id, 'name' => 'Changed', 'email' => 'changed@example.com'])
             ->assertSessionHas('error', AuthService::DEVELOPER_ONLY_MESSAGE);
-        $this->actingAs($superAdmin)->getJson("/execute_form/delete/user/{$developer->id}")->assertForbidden();
+        $this->actingAs($admin)->getJson("/execute_form/delete/user/{$developer->id}")->assertForbidden();
 
         $this->assertNotSame('Changed', $developer->fresh()->name);
         $this->assertNotNull($developer->fresh());
@@ -188,12 +207,26 @@ class RolesAndPermissionsTest extends TestCase
 
     public function test_sidebar_links_match_what_each_role_can_open(): void
     {
-        $superAdmin = $this->userWith([RolesEnum::SUPERADMIN->value => 'Write']);
-        $this->actingAs($superAdmin)->get(route('dashboard'))
+        $admin = $this->userWith([RolesEnum::SYSTEMADMIN->value => 'Write']);
+        $this->actingAs($admin)->get(route('dashboard'))
             ->assertSee(route('users'), false)
             ->assertSee(route('events'), false)
             ->assertSee(route('venues'), false)
+            ->assertSee(route('categories'), false)
+            ->assertSee(route('downloads'), false)
             ->assertDontSee(route('roles'), false);
+
+        // No System Admin menu for Super Admin, but Forms stays.
+        $superAdmin = $this->userWith([RolesEnum::SUPERADMIN->value => 'Write']);
+        $this->actingAs($superAdmin)->get(route('dashboard'))
+            ->assertDontSee('System Admin</span>', false)
+            ->assertDontSee(route('users'), false)
+            ->assertDontSee(route('events'), false)
+            ->assertDontSee(route('venues'), false)
+            ->assertDontSee(route('categories'), false)
+            ->assertDontSee(route('downloads'), false)
+            ->assertDontSee('Manage events')
+            ->assertSee(route('forms'), false);
 
         $developer = $this->userWith([RolesEnum::SYSTEMDEVELOPER->value => 'Write']);
         $this->actingAs($developer)->get(route('dashboard'))

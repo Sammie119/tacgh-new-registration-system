@@ -95,11 +95,12 @@
 
         {{-- Each link shows only to the roles its page allows (routes/admin.php, routes/auth.php). --}}
         @php
-            $isSetupAdmin = use_roles_sidebar(RolesEnum::SYSTEMADMIN) || use_roles_sidebar(RolesEnum::SUPERADMIN);
+            // The System Admin menu is not for Super Admin.
+            $isSetupAdmin = use_roles_sidebar(RolesEnum::SYSTEMADMIN);
             $isDeveloper = use_roles_sidebar(RolesEnum::SYSTEMDEVELOPER);
         @endphp
 
-        @if($isSetupAdmin)
+        @if($isSetupAdmin || use_roles_sidebar(RolesEnum::SUPERADMIN))
             <x-menu-main
                 title="Forms"
                 route="forms"
