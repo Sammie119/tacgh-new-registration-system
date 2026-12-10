@@ -774,24 +774,8 @@ class RegistrantService
         if ($realTotalOwed == 0) {
             $batchLog->update(['confirmed' => 'Yes']);
 
-            foreach ($data['reg'] as $registrant) {
-                $data2['registrant'] = RegistrantStage::where('id', $registrant['registrant_id'])->first();
-                $data2['confirmed_registrant'] = Registrant::where('stage_id', $registrant['registrant_id'])->first();
-
-                if (! $data2['registrant'] || ! $data2['confirmed_registrant']) {
-                    continue;
-                }
-
-                // $realTotalOwed == 0 is an aggregate across the whole
-                // batch - an individual registrant within it can still be
-                // the 0-fee/0-paid case that needs its own approval.
-                $paid = OnlinePayment::where('reg_id', $registrant['registrant_id'])->sum('amount_paid');
-                $approved = OnlinePayment::where('reg_id', $registrant['registrant_id'])->max('approved');
-
-                if (Utils::isEligibleForRoomAllocation($data2['confirmed_registrant']->total_fee, $paid, $approved)) {
-                    (new RoomAllocationPipe)->autoRoomAllocation($data2);
-                }
-            }
+            // No automatic room allocation for batches: an admin places the
+            // whole batch from Batch Room Allocation.
 
             return back()->with('success', 'Registration Confirmation Successful!!!');
         }

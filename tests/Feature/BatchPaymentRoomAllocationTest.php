@@ -137,7 +137,7 @@ class BatchPaymentRoomAllocationTest extends TestCase
         $this->assertNull($owingRegistrant->fresh()->room_no);
     }
 
-    public function test_batch_payment_still_confirms_and_allocates_a_genuinely_free_batch(): void
+    public function test_a_genuinely_free_batch_is_confirmed_but_not_given_rooms_automatically(): void
     {
         $event = $this->createEvent();
         $batchLog = BatchLog::create([
@@ -145,7 +145,7 @@ class BatchPaymentRoomAllocationTest extends TestCase
             'confirmed' => 'No', 'token' => 'BTOK1', 'total_registration_fees' => 0,
         ]);
         $stage = $this->createStage($event, 'TOK1', 1);
-        Registrant::create(['registration_no' => 'REG-1', 'stage_id' => $stage->id, 'event_id' => $event->id, 'total_fee' => 0]);
+        $registrant = Registrant::create(['registration_no' => 'REG-1', 'stage_id' => $stage->id, 'event_id' => $event->id, 'total_fee' => 0]);
 
         $response = (new RegistrantService)->batchPayment([
             'batch_id' => $batchLog->id,
@@ -162,5 +162,7 @@ class BatchPaymentRoomAllocationTest extends TestCase
             'confirmed' => 'Yes',
             'total_registration_fees' => 0,
         ]);
+        // An admin places batches from Batch Room Allocation.
+        $this->assertNull($registrant->fresh()->room_no);
     }
 }

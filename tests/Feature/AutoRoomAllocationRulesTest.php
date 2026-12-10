@@ -17,6 +17,7 @@ use App\Models\Registrant;
 use App\Models\RegistrantStage;
 use App\Models\User;
 use App\Pipelines\Registration\RoomAllocationPipe;
+use App\Services\Payments\PaymentRecorder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Spatie\Permission\Models\Role;
@@ -88,6 +89,19 @@ class AutoRoomAllocationRulesTest extends TestCase
     private function allocate(Registrant $record): string
     {
         return (new RoomAllocationPipe)->autoRoomAllocation(['registrant' => $record->stage, 'confirmed_registrant' => $record]);
+    }
+
+    public function test_payment_places_an_individual_but_never_a_batch_member(): void
+    {
+        $room = $this->room();
+        $individual = $this->person('Individual');
+        $batchMember = $this->person('Member', batchNo: 7);
+
+        (new PaymentRecorder)->allocateRoomsFor(collect([$individual->stage, $batchMember->stage]));
+
+        $this->assertSame($room->id, (int) $individual->fresh()->room_no);
+        // Batches are placed by an admin from Batch Room Allocation instead.
+        $this->assertNull($batchMember->fresh()->room_no);
     }
 
     public function test_people_who_did_not_ask_for_accommodation_are_not_placed(): void

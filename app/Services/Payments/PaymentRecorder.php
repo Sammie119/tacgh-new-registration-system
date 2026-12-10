@@ -128,7 +128,12 @@ class PaymentRecorder
 
         foreach ($stages as $stage) {
             $stage = $stage instanceof RegistrantStage ? $stage : RegistrantStage::find($stage['id'] ?? 0);
-            $record = $stage ? Registrant::primaryFor($stage->id, $stage->event_id) : null;
+            // Batch members are never placed on payment: an admin places a
+            // whole batch together from Batch Room Allocation instead.
+            if (! $stage || (int) $stage->batch_no !== 0) {
+                continue;
+            }
+            $record = Registrant::primaryFor($stage->id, $stage->event_id);
             if (! $record) {
                 continue;
             }
