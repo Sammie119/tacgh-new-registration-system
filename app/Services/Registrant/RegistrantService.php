@@ -698,18 +698,26 @@ class RegistrantService
         ];
     }
 
+    /** Dropdowns and fee options the batch member form needs. */
+    private function batchMemberFormData($eventId): array
+    {
+        return [
+            'title' => Utils::getLookups(22),
+            'gender' => Utils::getLookups(2),
+            'marital_status' => Utils::getLookups(3),
+            'profession' => Utils::getLookups(10),
+            'position_held' => Utils::getLookups(5),
+            'nations' => Country::orderBy('name', 'asc')->get(),
+            'events' => Event::where('active_flag', 1)->orderBy('name', 'asc')->get(),
+            'accommodation' => Utils::feeOptionsFor($eventId, 'accommodation'),
+            'registration' => Utils::feeOptionsFor($eventId, 'registration_fee'),
+        ];
+    }
+
     public function batchRegistrationConfirm($id)
     {
         $data['registrant'] = RegistrantStage::find($id);
-        $data['title'] = Utils::getLookups(22);
-        $data['gender'] = Utils::getLookups(2);
-        $data['marital_status'] = Utils::getLookups(3);
-        $data['profession'] = Utils::getLookups(10);
-        $data['position_held'] = Utils::getLookups(5);
-        $data['nations'] = Country::orderBy('name', 'asc')->get();
-        $data['events'] = Event::where('active_flag', 1)->orderBy('name', 'asc')->get();
-        $data['accommodation'] = Utils::feeOptionsFor($data['registrant']->event_id, 'accommodation');
-        $data['registration'] = Utils::feeOptionsFor($data['registrant']->event_id, 'registration_fee');
+        $data += $this->batchMemberFormData($data['registrant']->event_id);
         $data['confirmed_registrant'] = Registrant::where('stage_id', $id)->first();
 
         if ($data['confirmed_registrant']) {
@@ -718,6 +726,69 @@ class RegistrantService
         }
 
         return view('registrant.batch_confirmation', $data);
+    }
+
+    /** The member form, empty, for the batch page's "Add new member" button. */
+    public function batchNewMember(BatchLog $batch)
+    {
+        $data = $this->batchMemberFormData($batch->event_id);
+        $data['registrant'] = new RegistrantStage(['email' => $batch->email, 'event_id' => $batch->event_id, 'need_accommodation' => 1]);
+        $data['confirmed_registrant'] = null;
+        $data['form_action'] = route('batch.add_member');
+
+        return view('registrant.batch_confirmation', $data);
+    }
+
+    /**
+     * Adds someone left out of the upload to this batch and confirms them
+     * in one step, through the same pipes as the Confirm button.
+     */
+    public function batchAddMember(array $data, BatchLog $batch)
+    {
+        $data['phone_number'] = Utils::normalizeGhanaPhone($data['phone_number']);
+        $name = strtoupper(trim(preg_replace('/\s+/', ' ', $data['first_name'].' '.$data['surname'])));
+
+        if (app(DuplicateRegistrantChecker::class)->findExisting($batch->event_id, $data['first_name'], $data['surname'], $data['date_of_birth'], $data['phone_number'])) {
+            return back()->withInput()->with('error', "{$name} is already registered for this event.");
+        }
+
+        // Is Student / Institution Name were given once for the whole batch at upload.
+        $sibling = RegistrantStage::where(['batch_no' => $batch->batch_no, 'event_id' => $batch->event_id])->first();
+
+        DB::transaction(function () use (&$data, $batch, $sibling) {
+            $stage = RegistrantStage::create([
+                'title' => implode(',', (array) $data['title']),
+                'first_name' => $data['first_name'],
+                'surname' => $data['surname'],
+                'gender' => $data['gender'],
+                'date_of_birth' => $data['date_of_birth'],
+                'marital_status' => $data['marital_status'],
+                'nationality_id' => $data['nationality_id'],
+                'phone_number' => $data['phone_number'],
+                'whatsapp_number' => $data['phone_number'],
+                'email' => $data['email'],
+                'address' => 'N/A',
+                'position_held' => Dropdown::where('lookup_code_id', 5)->where('full_name', 'Member')->value('id') ?? 0,
+                'profession' => $data['profession'],
+                'residence_country_id' => $data['residence_country_id'],
+                'languages_spoken' => $data['languages_spoken'],
+                'need_accommodation' => $data['need_accommodation'],
+                'emergency_contacts_name' => $data['emergency_contacts_name'],
+                'emergency_contacts_phone_number' => Utils::normalizeGhanaPhone($data['emergency_contacts_phone_number']),
+                'disability' => $data['disability'],
+                'special_needs' => $data['special_needs'],
+                'is_student' => $sibling->is_student ?? 0,
+                'institution_name' => $sibling->institution_name ?? null,
+                'event_id' => $batch->event_id,
+                'batch_no' => $batch->batch_no,
+                'token' => Utils::generateUniqueToken(RegistrantStage::class, 6),
+            ]);
+
+            $data['id'] = $stage->id;
+            Pipeline::send($data)->through([ConfirmationPipe::class, RegistrantPipe::class])->thenReturn();
+        });
+
+        return back()->with('success', "{$name} was added to your batch and confirmed.");
     }
 
     public function batchRegistrationConfirmation(array $data)

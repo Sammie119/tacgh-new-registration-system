@@ -1,8 +1,10 @@
 <section class="section">
     <div class="row">
-        <form action="{{ route('batch.confirm') }}" method="post">
+        <form action="{{ $form_action ?? route('batch.confirm') }}" method="post">
             @csrf
-            <input type="hidden" value="{{ $registrant->id }}" name="id" >
+            @if($registrant->exists)
+                <input type="hidden" value="{{ $registrant->id }}" name="id" >
+            @endif
             <input type="hidden" value="{{ $registrant->first_name }}" name="emergency_contacts_name" >
             <input type="hidden" value="{{ $registrant->phone_number }}" name="emergency_contacts_phone_number" >
             <div class="col-12">

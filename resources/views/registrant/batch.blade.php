@@ -97,6 +97,14 @@
                 </div>
             </div>
 
+            <div class="d-flex justify-content-end mb-2">
+                <button type="button" class="btn btn-outline-primary"
+                        data-bs-toggle="modal" data-bs-target="#confirmation"
+                        data-bs-url="{{ route('batch.new_member') }}" data-modal-title="Add New Member">
+                    <i class="bi bi-person-plus"></i> Add new member
+                </button>
+            </div>
+
             <form id="batchPaymentForm" action="{{ route('batch_payment') }}" method="post">
                 @csrf
                 <div class="card">
@@ -243,6 +251,8 @@
                 // Button that triggered the modal
                 const button = event.relatedTarget
                 if (!button) return
+
+                exampleModal.querySelector('.modal-title').textContent = button.dataset.modalTitle || 'Registrant Confirmation'
 
                 // Ajax Request - spinner while loading, message if it fails
                 const url = button.getAttribute('data-bs-url')

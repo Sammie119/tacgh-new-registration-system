@@ -177,6 +177,26 @@ class RegistrantController extends Controller
         return $this->registrant->batchRegistrationConfirmation($request->all());
     }
 
+    public function batchNewMember()
+    {
+        return $this->registrant->batchNewMember($this->authorizeBatchSession());
+    }
+
+    public function batchAddMember(Request $request)
+    {
+        $batch = $this->authorizeBatchSession();
+
+        // A new member has no stored values for the form's hidden emergency
+        // contact fields, so they default to the member's own details.
+        $request->merge([
+            'emergency_contacts_name' => $request->input('emergency_contacts_name') ?: $request->input('first_name'),
+            'emergency_contacts_phone_number' => $request->input('emergency_contacts_phone_number') ?: $request->input('phone_number'),
+        ]);
+        $this->formValidation($request, 'confirm');
+
+        return $this->registrant->batchAddMember($request->all(), $batch);
+    }
+
     public function batchPayment(Request $request)
     {
         $request->validate([
@@ -236,6 +256,18 @@ class RegistrantController extends Controller
      * Require the logged-in session to be a batch coordinator acting on a
      * registrant that belongs to their own batch.
      */
+    /** Require the logged-in session to be a batch coordinator. */
+    protected function authorizeBatchSession(): BatchLog
+    {
+        $session = session('registrant');
+
+        if (! $session instanceof BatchLog) {
+            abort(403, 'You are not authorized to perform this action.');
+        }
+
+        return $session;
+    }
+
     protected function authorizeBatchRegistrant($id): void
     {
         $session = session('registrant');

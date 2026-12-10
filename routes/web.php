@@ -43,6 +43,8 @@ Route::controller(RegistrantController::class)->group(function () {
     Route::post('/make_payment', 'registrantMakePayment')->name('make_payment')->middleware('throttle:registrant-forms');
 
     Route::get('/registrant/batch/confirmation/{id}', 'batchRegistrationConfirm');
+    Route::get('/registrant/batch/new_member', 'batchNewMember')->name('batch.new_member');
+    Route::post('/batch_add_member', 'batchAddMember')->name('batch.add_member')->middleware('throttle:registrant-forms');
     Route::post('/batch_confirm', 'batchRegistrationConfirmation')->name('batch.confirm')->middleware('throttle:registrant-forms');
     Route::post('/batch_payment', 'batchPayment')->name('batch_payment')->middleware('throttle:registrant-forms');
 
