@@ -5,6 +5,7 @@ namespace App\Imports;
 use App\Helpers\Utils;
 use App\Models\Admin\Country;
 use App\Models\Admin\Dropdown;
+use App\Models\BatchUploadMatch;
 use App\Models\RegistrantStage;
 use App\Services\Registrant\DuplicateRegistrantChecker;
 use DateTime;
@@ -16,8 +17,6 @@ use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
 use Maatwebsite\Excel\Concerns\WithHeadingRow;
 use Maatwebsite\Excel\Concerns\WithValidation;
 use Maatwebsite\Excel\DefaultValueBinder;
-use Maatwebsite\Excel\Validators\Failure;
-use Maatwebsite\Excel\Validators\ValidationException;
 use PhpOffice\PhpSpreadsheet\Cell\Cell;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
@@ -34,8 +33,17 @@ class RegistrationStageImport extends DefaultValueBinder implements SkipsEmptyRo
     /** Person key => first row it appeared on, to catch the same person twice in one file. */
     private array $seen = [];
 
-    /** @var Failure[] people already registered for the event, or repeated in the file */
-    private array $duplicates = [];
+    /**
+     * Rows not registered again: someone already registered for the event
+     * (existing), or a person listed earlier in this file (repeat). Saved
+     * against the batch and shown on its page (BatchUploadMatch).
+     *
+     * @var array<int, array<string, mixed>>
+     */
+    private array $matches = [];
+
+    /** Rows that became new registrations. */
+    private int $newCount = 0;
 
     /**
      * Columns that must always be read as text. CSV has no cell-type
@@ -234,6 +242,7 @@ class RegistrationStageImport extends DefaultValueBinder implements SkipsEmptyRo
         if (! $this->isNewPerson($row)) {
             return null;
         }
+        $this->newCount++;
 
         $token = Utils::generateUniqueToken(RegistrantStage::class, 6);
 
@@ -266,27 +275,33 @@ class RegistrationStageImport extends DefaultValueBinder implements SkipsEmptyRo
     }
 
     /**
-     * Same first name + surname + date of birth + phone as someone already
-     * registered for this event, or as an earlier row of this file?
-     * Collected rather than thrown, so the leader sees every such row at once.
+     * Same first name + surname + date of birth + phone as an earlier row of
+     * this file, or as someone already registered for this event
+     * (DuplicateRegistrantChecker)? Then the row isn't registered again, but
+     * is kept in matches() so the batch page can still show them.
      */
     private function isNewPerson(array $row): bool
     {
         $dob = $this->dateConvertor($row['date_of_birth']);
         $phone = Utils::normalizeGhanaPhone((string) $row['phone_number']);
         $key = DuplicateRegistrantChecker::key($row['first_name'], $row['surname'], $dob, $phone);
-        $name = strtoupper(trim(preg_replace('/\s+/', ' ', $row['first_name'].' '.$row['surname'])));
         $rowNo = (int) $this->getRowNumber();
+        $person = [
+            'row_no' => $rowNo,
+            'first_name' => trim(preg_replace('/\s+/', ' ', (string) $row['first_name'])),
+            'surname' => trim(preg_replace('/\s+/', ' ', (string) $row['surname'])),
+        ];
 
         if (isset($this->seen[$key])) {
-            $this->duplicates[] = new Failure($rowNo, 'first_name', ["{$name} appears twice in this file (rows {$this->seen[$key]} and {$rowNo})."]);
+            $this->matches[] = $person + ['kind' => BatchUploadMatch::REPEAT, 'first_row' => $this->seen[$key]];
 
             return false;
         }
         $this->seen[$key] = $rowNo;
 
-        if (app(DuplicateRegistrantChecker::class)->findExisting($this->event_id, $row['first_name'], $row['surname'], $dob, $phone)) {
-            $this->duplicates[] = new Failure($rowNo, 'first_name', ["{$name} is already registered for this event."]);
+        $existing = app(DuplicateRegistrantChecker::class)->findExisting($this->event_id, $row['first_name'], $row['surname'], $dob, $phone);
+        if ($existing) {
+            $this->matches[] = $person + ['kind' => BatchUploadMatch::EXISTING, 'stage_id' => $existing->id];
 
             return false;
         }
@@ -294,12 +309,15 @@ class RegistrationStageImport extends DefaultValueBinder implements SkipsEmptyRo
         return true;
     }
 
-    /** Called after the import, inside its transaction, so a hit saves nothing. */
-    public function assertNoDuplicates(): void
+    /** @return array<int, array<string, mixed>> */
+    public function matches(): array
     {
-        if ($this->duplicates) {
-            throw new ValidationException(\Illuminate\Validation\ValidationException::withMessages(['file' => 'Already registered']), $this->duplicates);
-        }
+        return $this->matches;
+    }
+
+    public function newCount(): int
+    {
+        return $this->newCount;
     }
 
     /**

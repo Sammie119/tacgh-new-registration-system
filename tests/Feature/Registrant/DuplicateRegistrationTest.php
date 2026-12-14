@@ -6,6 +6,7 @@ use App\Jobs\SmsNotificationJob;
 use App\Models\Admin\Dropdown;
 use App\Models\Admin\Event;
 use App\Models\BatchLog;
+use App\Models\BatchUploadMatch;
 use App\Models\RegistrantStage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -137,33 +138,63 @@ class DuplicateRegistrationTest extends TestCase
         ]);
     }
 
-    public function test_a_batch_with_already_registered_or_repeated_people_is_rejected_whole(): void
+    public function test_a_batch_keeps_already_registered_and_repeated_people_without_registering_them_again(): void
     {
         $this->register();
+        $kwame = RegistrantStage::sole();
 
         $this->upload([
             ['Ama', 'Owusu', '1995-05-05', '0201111111'],
-            ['kwame', 'mensah', '01/01/1990', '0541234567'],   // registered individually
+            ['kwame', 'mensah', '01/01/1990', '0541234567'],   // row 3: registered individually
             ['Yaw', 'Boateng', '2000-02-02', '0202222222'],
-            ['AMA', 'OWUSU', '05/05/1995', '+233201111111'],    // row 2 again
-        ])->assertSessionHas('error', fn ($m) => str_contains($m, 'Batch upload failed - nothing was registered.')
-            && str_contains($m, 'row 3. KWAME MENSAH is already registered for this event.')
-            && str_contains($m, 'row 5. AMA OWUSU appears twice in this file (rows 2 and 5).'));
+            ['AMA', 'OWUSU', '05/05/1995', '+233201111111'],    // row 5: row 2 again
+        ])->assertRedirect(route('registrant_login'))
+            ->assertSessionHas('success', fn ($m) => str_contains($m, '2 new members registered.')
+                && str_contains($m, '1 already registered and 1 listed twice were not added again'));
+
+        // Only the two new people were created; Kwame's own record is untouched.
+        $batch = BatchLog::sole();
+        $this->assertSame(3, RegistrantStage::count());
+        $this->assertSame(['Ama', 'Yaw'], RegistrantStage::where('batch_no', $batch->batch_no)->orderBy('first_name')->pluck('first_name')->all());
+        $this->assertSame(0, (int) $kwame->fresh()->batch_no);
+        // No WhatsApp number given: falls back to the phone instead of crashing.
+        $this->assertSame('+233249998888', $batch->whatsapp_number);
+
+        $existing = BatchUploadMatch::where('kind', BatchUploadMatch::EXISTING)->sole();
+        $this->assertSame([3, $kwame->id, $batch->id], [(int) $existing->row_no, (int) $existing->stage_id, (int) $existing->batch_log_id]);
+        $repeat = BatchUploadMatch::where('kind', BatchUploadMatch::REPEAT)->sole();
+        $this->assertSame([5, 2], [(int) $repeat->row_no, (int) $repeat->first_row]);
+    }
+
+    public function test_a_batch_of_people_who_are_all_already_registered_still_goes_through(): void
+    {
+        $this->register();
+
+        $this->upload([['Kwame', 'Mensah', '1990-01-01', '0541234567']])
+            ->assertSessionHas('success', fn ($m) => str_contains($m, 'Everyone in your upload was already registered for this event'));
 
         $this->assertSame(1, RegistrantStage::count());
-        $this->assertSame(0, BatchLog::count());
-
-        // Fixed file goes through.
-        // (No WhatsApp number given: falls back to the phone instead of crashing.)
-        $this->upload([['Ama', 'Owusu', '1995-05-05', '0201111111'], ['Yaw', 'Boateng', '2000-02-02', '0202222222']])
-            ->assertRedirect(route('registrant_login'));
-        $this->assertSame('+233249998888', BatchLog::sole()->whatsapp_number);
-        $this->assertSame(3, RegistrantStage::count());
-
-        // Same people in a second batch: rejected.
-        $this->upload([['Yaw', 'Boateng', '2000-02-02', '0202222222']])
-            ->assertSessionHas('error', fn ($m) => str_contains($m, 'YAW BOATENG is already registered for this event.'));
         $this->assertSame(1, BatchLog::count());
+        $this->assertSame(1, BatchUploadMatch::count());
+    }
+
+    public function test_someone_in_an_earlier_batch_is_shown_as_existing_in_the_next(): void
+    {
+        $this->upload([['Yaw', 'Boateng', '2000-02-02', '0202222222']]);
+        $this->upload([['Yaw', 'Boateng', '2000-02-02', '0202222222'], ['Esi', 'Arthur', '1999-09-09', '0203333333']])
+            ->assertSessionHas('success', fn ($m) => str_contains($m, '1 new member registered. 1 already registered was not added again'));
+
+        $this->assertSame(1, RegistrantStage::where('first_name', 'Yaw')->count());
+        $this->assertSame(2, BatchLog::count());
+    }
+
+    public function test_a_bad_row_still_rejects_the_whole_upload(): void
+    {
+        $this->upload([['Ama', 'Owusu', '31/02/1995', '0201111111']])
+            ->assertSessionHas('error', fn ($m) => str_contains($m, 'Batch upload failed - nothing was registered.'));
+
+        $this->assertSame(0, BatchLog::count());
+        $this->assertSame(0, BatchUploadMatch::count());
     }
 
     public function test_the_duplicates_report_lists_the_same_person_twice(): void

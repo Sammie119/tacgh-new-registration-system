@@ -6,6 +6,7 @@ use App\Models\Admin\Dropdown;
 use App\Models\Admin\Event;
 use App\Models\Admin\EventFees;
 use App\Models\BatchLog;
+use App\Models\BatchUploadMatch;
 use App\Models\Registrant;
 use App\Models\RegistrantStage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -98,14 +99,35 @@ class BatchAddMemberTest extends TestCase
         $this->assertSame(0, RegistrantStage::count());
     }
 
-    public function test_someone_already_registered_for_the_event_is_refused(): void
+    public function test_someone_already_registered_is_listed_not_registered_again(): void
+    {
+        // Kwame registered on his own first.
+        $own = RegistrantStage::create([
+            'title' => 1, 'first_name' => 'Kwame', 'surname' => 'Asante', 'gender' => 1, 'date_of_birth' => '1992-05-14',
+            'marital_status' => 1, 'nationality_id' => 1, 'phone_number' => '+233241112222', 'email' => 'k@example.com', 'address' => 'N/A',
+            'position_held' => 1, 'profession' => 1, 'residence_country_id' => 1, 'languages_spoken' => 'English', 'need_accommodation' => 1,
+            'emergency_contacts_name' => 'N/A', 'event_id' => $this->event->id, 'disability' => 0, 'token' => 'OWN1',
+        ]);
+
+        foreach ([1, 2] as $attempt) {
+            $this->asBatch()->post(route('batch.add_member'), $this->form())
+                ->assertSessionHas('info', "KWAME ASANTE is already registered for this event, so they weren't added again. They're listed under Already registered.");
+        }
+
+        $this->assertSame(1, RegistrantStage::count());
+        $match = BatchUploadMatch::sole();
+        $this->assertSame([$own->id, $this->batch->id, null], [(int) $match->stage_id, (int) $match->batch_log_id, $match->row_no]);
+    }
+
+    public function test_adding_someone_already_in_this_batch_says_so(): void
     {
         $this->asBatch()->post(route('batch.add_member'), $this->form());
 
         $this->asBatch()->post(route('batch.add_member'), $this->form())
-            ->assertSessionHas('error', 'KWAME ASANTE is already registered for this event.');
+            ->assertSessionHas('info', 'KWAME ASANTE is already a member of this batch.');
 
         $this->assertSame(1, RegistrantStage::count());
+        $this->assertSame(0, BatchUploadMatch::count());
     }
 
     public function test_missing_details_are_reported(): void

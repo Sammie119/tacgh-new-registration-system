@@ -19,6 +19,7 @@ use App\Models\Admin\EventVenue;
 use App\Models\Admin\OnlinePayment;
 use App\Models\Admin\Promotion;
 use App\Models\BatchLog;
+use App\Models\BatchUploadMatch;
 use App\Models\PaymentAttempt;
 use App\Models\Registrant;
 use App\Models\RegistrantStage;
@@ -34,6 +35,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Pipeline;
+use Illuminate\Support\Str;
 use Maatwebsite\Excel\Facades\Excel;
 use Maatwebsite\Excel\Validators\ValidationException;
 
@@ -424,12 +426,11 @@ class RegistrantService
         $token = Utils::generateUniqueToken(BatchLog::class);
 
         try {
-            $results = DB::transaction(function () use ($request, $event_id, $batch_no, $token) {
-                $import = new RegistrationStageImport($event_id, $batch_no, $request['email'], $request['is_student'], $request['institution_name'] ?? null);
+            $import = new RegistrationStageImport($event_id, $batch_no, $request['email'], $request['is_student'], $request['institution_name'] ?? null);
+            $results = DB::transaction(function () use ($request, $event_id, $batch_no, $token, $import) {
                 Excel::import($import, $request->file('file'));
-                $import->assertNoDuplicates();
 
-                return BatchLog::create([
+                $batchLog = BatchLog::create([
                     'batch_no' => $batch_no,
                     'event_id' => $event_id,
                     'email' => $request['email'],
@@ -439,6 +440,14 @@ class RegistrantService
                     'whatsapp_number' => Utils::normalizeGhanaPhone($request['whatsapp_number'] ?: $request['phone_number']),
                     'token' => $token,
                 ]);
+
+                // People already registered, or listed twice, aren't registered
+                // again but stay in the batch's results.
+                foreach ($import->matches() as $match) {
+                    $batchLog->uploadMatches()->create($match + ['event_id' => $event_id]);
+                }
+
+                return $batchLog;
             });
         } catch (ValidationException $e) {
             $messages = collect($e->failures())->flatMap(fn ($failure) => $failure->toArray())->implode(' ');
@@ -460,7 +469,31 @@ class RegistrantService
 
         SmsNotificationJob::dispatch($results->phone_number, $msg, $results->id);
 
-        return redirect(route('registrant_login', absolute: false))->with('success', 'Registration Successful!!. Check your SMS/Whatsapp for further instructions.');
+        return redirect(route('registrant_login', absolute: false))->with('success', self::batchUploadSummary($import));
+    }
+
+    /** "8 new members registered. 2 already registered and 1 listed twice were not added again..." */
+    private static function batchUploadSummary(RegistrationStageImport $import): string
+    {
+        $matches = collect($import->matches())->countBy('kind');
+        $existing = $matches[BatchUploadMatch::EXISTING] ?? 0;
+        $repeats = $matches[BatchUploadMatch::REPEAT] ?? 0;
+        $new = $import->newCount();
+
+        if ($new === 0 && $existing > 0 && $repeats === 0) {
+            $message = 'Everyone in your upload was already registered for this event, so nobody new was added. They\'re shown on your batch page.';
+        } else {
+            $message = $new.' new '.Str::plural('member', $new).' registered.';
+            $notAdded = array_filter([
+                $existing ? "{$existing} already registered" : null,
+                $repeats ? "{$repeats} listed twice" : null,
+            ]);
+            if ($notAdded) {
+                $message .= ' '.implode(' and ', $notAdded).' '.(($existing + $repeats) === 1 ? 'was' : 'were').' not added again - they\'re shown on your batch page.';
+            }
+        }
+
+        return 'Registration Successful!! '.$message.' Check your SMS/WhatsApp for your login token.';
     }
 
     public function registrantLogin(array $data)
@@ -586,6 +619,7 @@ class RegistrantService
             }
 
             $data += $this->batchOverview($data['batch']);
+            $data += $this->batchUploadResults($data['get_data']);
             $data['pending_attempt'] = PaymentAttempt::where(['batch_log_id' => $data['get_data']->id, 'status' => PaymentAttempt::PENDING])->latest('id')->first();
 
             return view('registrant.batch', $data);
@@ -661,12 +695,7 @@ class RegistrantService
             ->unique();
         $lookupNames = Dropdown::whereIn('id', $lookupIds)->pluck('full_name', 'id');
 
-        $roomIds = $confirmed->pluck('room_no')->filter()->unique();
-        $roomNames = AccommodationRoom::whereIn('accommodation_rooms.id', $roomIds)
-            ->join('accommodations', 'accommodations.id', '=', 'accommodation_rooms.residence_id')
-            ->join('accommodation_blocks', 'accommodation_blocks.id', '=', 'accommodation_rooms.block_id')
-            ->selectRaw("accommodation_rooms.id, CONCAT(COALESCE(accommodation_rooms.prefix, ''), accommodation_rooms.room_no, COALESCE(accommodation_rooms.suffix, ''), ' in ', accommodations.name, ', ', accommodation_blocks.name) as room_name")
-            ->pluck('room_name', 'accommodation_rooms.id');
+        $roomNames = $this->roomNames($confirmed->pluck('room_no'));
 
         $members = $batch->map(function ($stage) use ($confirmed, $paid, $lookupNames, $roomNames) {
             $registrant = $confirmed[$stage->id] ?? null;
@@ -714,6 +743,60 @@ class RegistrantService
         ];
     }
 
+    /** Room id => "101 in Hall 1, Block A", in one query. */
+    private function roomNames($roomIds)
+    {
+        return AccommodationRoom::whereIn('accommodation_rooms.id', collect($roomIds)->filter()->unique())
+            ->join('accommodations', 'accommodations.id', '=', 'accommodation_rooms.residence_id')
+            ->join('accommodation_blocks', 'accommodation_blocks.id', '=', 'accommodation_rooms.block_id')
+            ->selectRaw("accommodation_rooms.id, CONCAT(COALESCE(accommodation_rooms.prefix, ''), accommodation_rooms.room_no, COALESCE(accommodation_rooms.suffix, ''), ' in ', accommodations.name, ', ', accommodation_blocks.name) as room_name")
+            ->pluck('room_name', 'accommodation_rooms.id');
+    }
+
+    /**
+     * The people in this batch's upload who weren't registered again, with
+     * the status of the registration they already have - in a fixed number
+     * of queries. No contact details or amounts: the coordinator only needs
+     * to see that they're covered.
+     */
+    private function batchUploadResults(BatchLog $batch): array
+    {
+        $matches = $batch->uploadMatches()->with('stage')->get();
+        $stageIds = $matches->pluck('stage_id')->filter();
+
+        $records = Registrant::whereIn('stage_id', $stageIds)->orderByDesc('id')->get()->keyBy('stage_id');
+        $paid = OnlinePayment::whereIn('reg_id', $stageIds)->actualPayments()
+            ->selectRaw('reg_id, SUM(amount_paid) as paid')->groupBy('reg_id')->pluck('paid', 'reg_id');
+        $rooms = $this->roomNames($records->pluck('room_no'));
+
+        $existing = $matches->where('kind', BatchUploadMatch::EXISTING)->map(function ($match) use ($records, $paid, $rooms) {
+            $stage = $match->stage;
+            $record = $stage ? ($records[$stage->id] ?? null) : null;
+            $fee = (float) ($record->total_fee ?? 0);
+
+            return (object) [
+                'row_no' => $match->row_no,
+                'name' => strtoupper(trim($match->first_name.' '.$match->surname)),
+                'registration_no' => $record->registration_no ?? null,
+                'registered_as' => $stage && (int) $stage->batch_no !== 0 ? 'In another batch' : 'Individually',
+                'confirmed' => (bool) $record,
+                'payment' => ! $record ? 'Awaiting confirmation' : ((float) ($paid[$stage->id] ?? 0) >= $fee ? 'Paid in full' : 'Balance due'),
+                'room' => $record && $record->room_no ? ($rooms[$record->room_no] ?? null) : null,
+            ];
+        })->values();
+
+        $existingRows = $existing->pluck('row_no')->filter()->map(fn ($row) => (int) $row)->all();
+        $repeats = $matches->where('kind', BatchUploadMatch::REPEAT)->map(fn ($match) => (object) [
+            'row_no' => $match->row_no,
+            'first_row' => $match->first_row,
+            'name' => strtoupper(trim($match->first_name.' '.$match->surname)),
+            // The first row was either registered here or was someone already registered.
+            'first_was_existing' => in_array((int) $match->first_row, $existingRows, true),
+        ])->values();
+
+        return ['existing_people' => $existing, 'repeated_rows' => $repeats];
+    }
+
     public function batchRegistrationConfirm($id)
     {
         $data['registrant'] = RegistrantStage::find($id);
@@ -748,8 +831,19 @@ class RegistrantService
         $data['phone_number'] = Utils::normalizeGhanaPhone($data['phone_number']);
         $name = strtoupper(trim(preg_replace('/\s+/', ' ', $data['first_name'].' '.$data['surname'])));
 
-        if (app(DuplicateRegistrantChecker::class)->findExisting($batch->event_id, $data['first_name'], $data['surname'], $data['date_of_birth'], $data['phone_number'])) {
-            return back()->withInput()->with('error', "{$name} is already registered for this event.");
+        $existing = app(DuplicateRegistrantChecker::class)->findExisting($batch->event_id, $data['first_name'], $data['surname'], $data['date_of_birth'], $data['phone_number']);
+        if ($existing) {
+            if ((int) $existing->batch_no === (int) $batch->batch_no) {
+                return back()->with('info', "{$name} is already a member of this batch.");
+            }
+
+            // Not registered again, but listed with the batch's other already-registered people.
+            BatchUploadMatch::firstOrCreate(
+                ['batch_log_id' => $batch->id, 'kind' => BatchUploadMatch::EXISTING, 'stage_id' => $existing->id],
+                ['event_id' => $batch->event_id, 'first_name' => trim($data['first_name']), 'surname' => trim($data['surname'])]
+            );
+
+            return back()->with('info', "{$name} is already registered for this event, so they weren't added again. They're listed under Already registered.");
         }
 
         // Is Student / Institution Name were given once for the whole batch at upload.

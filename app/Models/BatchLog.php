@@ -13,4 +13,10 @@ class BatchLog extends Model
     protected $table = 'batch_logs';
 
     protected $guarded = [];
+
+    /** People in the upload who were already registered, or listed twice. */
+    public function uploadMatches()
+    {
+        return $this->hasMany(BatchUploadMatch::class)->orderByRaw('row_no IS NULL, row_no')->orderBy('id');
+    }
 }

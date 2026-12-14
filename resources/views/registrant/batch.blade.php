@@ -8,12 +8,19 @@
             <x-notify-error :messages="$errors->all()" />
             <x-notify-error :messages="Session::get('success')" :type="1"/>
             <x-notify-error :messages="Session::get('error')" :type="2"/>
+            @if(Session::has('info'))
+                <div class="alert alert-info alert-dismissible fade show" role="alert">
+                    <i class="bi bi-info-circle-fill me-1"></i> {{ Session::get('info') }}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
+            @endif
 
             @php
                 $toConfirm = $members->filter(fn ($m) => ! $m->registrant);
                 $batchStep = $summary->members === 0 ? 1 : ($toConfirm->isNotEmpty() ? 2 : ($summary->balance > 0 ? 3 : 5));
+                $notAddedCount = $existing_people->count() + $repeated_rows->count();
                 $batchMessage = match ($batchStep) {
-                    1 => 'Upload your member list to get started.',
+                    1 => $existing_people->isNotEmpty() ? 'Everyone in your upload was already registered, so there is nobody new to confirm or pay for here.' : 'Upload your member list to get started.',
                     2 => 'Confirm each member\'s details. You can pay for members who are already confirmed at any time.',
                     3 => 'Everyone is confirmed. Pay the balance of GHS '.number_format($summary->balance, 2).' to complete the batch.',
                     default => 'Your whole batch is registered and paid for.',
@@ -50,6 +57,25 @@
 
             @include('registrant.partials.pending-payment-notice')
 
+            {{-- Everyone in the upload: new registrations vs people not added again --}}
+            @if($notAddedCount > 0)
+                <div class="card mb-3" id="uploadResults">
+                    <div class="card-body py-3 d-flex flex-wrap align-items-center gap-3">
+                        <div>
+                            <div class="small text-muted"><i class="bi bi-file-earmark-spreadsheet me-1"></i>In your upload</div>
+                            <div class="fs-4 fw-bold">{{ $summary->members + $notAddedCount }} {{ \Illuminate\Support\Str::plural('person', $summary->members + $notAddedCount) }}</div>
+                        </div>
+                        <span class="badge rounded-pill bg-success fs-6">{{ $summary->members }} new {{ \Illuminate\Support\Str::plural('registration', $summary->members) }}</span>
+                        @if($existing_people->isNotEmpty())
+                            <a href="#alreadyRegistered" class="badge rounded-pill bg-info text-dark fs-6 text-decoration-none">{{ $existing_people->count() }} already registered</a>
+                        @endif
+                        @if($repeated_rows->isNotEmpty())
+                            <a href="#alreadyRegistered" class="badge rounded-pill bg-secondary fs-6 text-decoration-none">{{ $repeated_rows->count() }} listed twice</a>
+                        @endif
+                    </div>
+                </div>
+            @endif
+
             {{-- At-a-glance summary for the batch leader --}}
             <div class="row g-3 mb-3">
                 <div class="col-6 col-lg-3">
@@ -57,6 +83,9 @@
                         <div class="card-body pt-3">
                             <div class="small text-muted"><i class="bi bi-people-fill me-1"></i>Members</div>
                             <div class="fs-2 fw-bold">{{ $summary->members }}</div>
+                            @if($notAddedCount > 0)
+                                <div class="small text-muted">New registrations in this batch</div>
+                            @endif
                         </div>
                     </div>
                 </div>
@@ -223,6 +252,71 @@
                     </div>
                 </div>
             </form>
+
+            @if($notAddedCount > 0)
+                <div class="card" id="alreadyRegistered">
+                    <div class="card-body pt-3">
+                        <h5 class="card-title mb-1">Already registered - not added again</h5>
+                        <p class="small text-muted">
+                            These people from your upload already have their own registration for this event, so they weren't registered a second time.
+                            They aren't confirmed or paid for in this batch - they can sign in with their own login token.
+                        </p>
+
+                        @if($existing_people->isNotEmpty())
+                            <div class="table-responsive">
+                                <table class="table align-middle">
+                                    <thead>
+                                        <tr>
+                                            <th class="d-none d-sm-table-cell">Row</th>
+                                            <th>Name</th>
+                                            <th>Registration No.</th>
+                                            <th class="d-none d-md-table-cell">Registered</th>
+                                            <th>Status</th>
+                                            <th>Payment</th>
+                                            <th class="d-none d-md-table-cell">Room</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach($existing_people as $person)
+                                            <tr>
+                                                <td class="d-none d-sm-table-cell">{{ $person->row_no ?? 'Added' }}</td>
+                                                <td>
+                                                    {{ $person->name }}
+                                                    <span class="badge bg-info text-dark ms-1">Already registered</span>
+                                                </td>
+                                                <td>{{ $person->registration_no ?? 'Not confirmed yet' }}</td>
+                                                <td class="d-none d-md-table-cell small">{{ $person->registered_as }}</td>
+                                                <td>
+                                                    @if($person->confirmed)
+                                                        <span class="badge bg-success">Confirmed</span>
+                                                    @else
+                                                        <span class="badge bg-warning text-dark">Not confirmed</span>
+                                                    @endif
+                                                </td>
+                                                <td>
+                                                    <span class="badge {{ match ($person->payment) { 'Paid in full' => 'bg-success', 'Balance due' => 'bg-warning text-dark', default => 'bg-light text-secondary border' } }}">{{ $person->payment }}</span>
+                                                </td>
+                                                <td class="d-none d-md-table-cell small">{{ $person->room ?? '—' }}</td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        @endif
+
+                        @if($repeated_rows->isNotEmpty())
+                            <ul class="small mb-0" id="repeatedRows">
+                                @foreach($repeated_rows as $repeat)
+                                    <li>
+                                        <strong>{{ $repeat->name }}</strong> - listed twice in this file (rows {{ $repeat->first_row }} and {{ $repeat->row_no }});
+                                        {{ $repeat->first_was_existing ? 'already registered (see above).' : 'registered once.' }}
+                                    </li>
+                                @endforeach
+                            </ul>
+                        @endif
+                    </div>
+                </div>
+            @endif
         </div>
 
     </main>
