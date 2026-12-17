@@ -6,6 +6,7 @@ use App\Exceptions\PaystackException;
 use App\Helpers\PayStackPayment;
 use App\Helpers\Utils;
 use App\Models\BatchLog;
+use App\Models\BatchUploadMatch;
 use App\Models\PaymentAttempt;
 use App\Models\Registrant;
 use App\Models\RegistrantStage;
@@ -164,7 +165,7 @@ class RegistrantController extends Controller
 
     public function batchRegistrationConfirm($id)
     {
-        $this->authorizeBatchRegistrant($id);
+        $this->authorizeBatchRegistrant($id, true);
 
         return $this->registrant->batchRegistrationConfirm($id);
     }
@@ -172,7 +173,7 @@ class RegistrantController extends Controller
     public function batchRegistrationConfirmation(Request $request)
     {
         $this->formValidation($request);
-        $this->authorizeBatchRegistrant($request->id);
+        $this->authorizeBatchRegistrant($request->id, true);
 
         return $this->registrant->batchRegistrationConfirmation($request->all());
     }
@@ -209,19 +210,53 @@ class RegistrantController extends Controller
             abort(403, 'You are not authorized to perform this action.');
         }
 
-        foreach ($request->reg as $kay => $value) {
+        $memberIds = (BatchLog::find($session->id) ?? $session)->memberStageIds();
+
+        foreach ((array) $request->reg as $kay => $value) {
+            // Members of the batch, or already-registered people it includes.
+            if (! $memberIds->contains((int) ($value['registrant_id'] ?? 0))) {
+                abort(403, 'You are not authorized to perform this action.');
+            }
+
             $confirm = Registrant::where('stage_id', $value['registrant_id'])->first();
             if (! $confirm) {
                 return back()->with('error', 'Line No. '.$kay.' has not been confirmed yet!!!');
             }
-
-            $stage = RegistrantStage::find($value['registrant_id']);
-            if (! $stage || $stage->batch_no != $session->batch_no) {
-                abort(403, 'You are not authorized to perform this action.');
-            }
         }
 
         return $this->registrant->batchPayment($request->all());
+    }
+
+    /** Batch leader includes an already-registered person from their upload in the batch. */
+    public function batchIncludeMember($match)
+    {
+        $batch = $this->authorizeBatchSession();
+
+        return $this->registrant->batchIncludeMember($batch, $this->batchMatch($batch, $match));
+    }
+
+    public function batchIncludeAll()
+    {
+        return $this->registrant->batchIncludeAll($this->authorizeBatchSession());
+    }
+
+    public function batchExcludeMember($match)
+    {
+        $batch = $this->authorizeBatchSession();
+
+        return $this->registrant->batchExcludeMember($batch, $this->batchMatch($batch, $match));
+    }
+
+    /** An already-registered person listed on the session's own batch, for its event. */
+    protected function batchMatch(BatchLog $batch, $matchId): BatchUploadMatch
+    {
+        $match = BatchUploadMatch::with('stage')->where(['id' => $matchId, 'batch_log_id' => $batch->id, 'kind' => BatchUploadMatch::EXISTING])->first();
+
+        if (! $match || ! $match->stage || (string) $match->stage->event_id !== (string) $batch->event_id) {
+            abort(403, 'You are not authorized to perform this action.');
+        }
+
+        return $match;
     }
 
     public function registrantLogout()
@@ -252,10 +287,6 @@ class RegistrantController extends Controller
         }
     }
 
-    /**
-     * Require the logged-in session to be a batch coordinator acting on a
-     * registrant that belongs to their own batch.
-     */
     /** Require the logged-in session to be a batch coordinator. */
     protected function authorizeBatchSession(): BatchLog
     {
@@ -268,7 +299,13 @@ class RegistrantController extends Controller
         return $session;
     }
 
-    protected function authorizeBatchRegistrant($id): void
+    /**
+     * Require the logged-in session to be a batch coordinator acting on a
+     * registrant that belongs to their own batch. With $includedToConfirm, an
+     * already-registered person included in the batch is also allowed - but
+     * only to confirm them once: their confirmed registration stays theirs.
+     */
+    protected function authorizeBatchRegistrant($id, bool $includedToConfirm = false): void
     {
         $session = session('registrant');
 
@@ -278,9 +315,18 @@ class RegistrantController extends Controller
 
         $registrant = RegistrantStage::find($id);
 
-        if (! $registrant || $registrant->batch_no != $session->batch_no) {
-            abort(403, 'You are not authorized to perform this action.');
+        if ($registrant && $registrant->batch_no == $session->batch_no) {
+            return;
         }
+
+        $batch = BatchLog::find($session->id);
+        if ($includedToConfirm && $registrant && $batch
+            && $batch->includedStageIds()->contains((int) $registrant->id)
+            && ! Registrant::where('stage_id', $registrant->id)->exists()) {
+            return;
+        }
+
+        abort(403, 'You are not authorized to perform this action.');
     }
 
     /**

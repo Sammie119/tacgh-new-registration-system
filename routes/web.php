@@ -47,6 +47,9 @@ Route::controller(RegistrantController::class)->group(function () {
     Route::post('/batch_add_member', 'batchAddMember')->name('batch.add_member')->middleware('throttle:registrant-forms');
     Route::post('/batch_confirm', 'batchRegistrationConfirmation')->name('batch.confirm')->middleware('throttle:registrant-forms');
     Route::post('/batch_payment', 'batchPayment')->name('batch_payment')->middleware('throttle:registrant-forms');
+    Route::post('/batch_include_member/{match}', 'batchIncludeMember')->name('batch.include_member')->middleware('throttle:registrant-forms');
+    Route::post('/batch_include_all', 'batchIncludeAll')->name('batch.include_all')->middleware('throttle:registrant-forms');
+    Route::post('/batch_exclude_member/{match}', 'batchExcludeMember')->name('batch.exclude_member')->middleware('throttle:registrant-forms');
 
     Route::post('/registrant_logout', 'registrantLogout')->name('registrant_logout');
 

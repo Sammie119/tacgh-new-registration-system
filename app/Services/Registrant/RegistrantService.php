@@ -599,7 +599,11 @@ class RegistrantService
         if (! empty(session('registrant'))) {
             $data['get_data'] = session('registrant');
             $this->followUpOwnCheckout(['batch_log_id' => $data['get_data']->id]);
-            $data['batch'] = RegistrantStage::where('batch_no', $data['get_data']->batch_no)->get();
+            $batchLog = BatchLog::find($data['get_data']->id) ?? $data['get_data'];
+            // Its own members plus the already-registered people it includes.
+            $data['batch'] = $batchLog->memberStages();
+            $data['batch_no'] = $batchLog->batch_no;
+            $includedIds = $batchLog->includedStageIds();
 
             if (! empty($reference)) {
 
@@ -618,7 +622,7 @@ class RegistrantService
                 }
             }
 
-            $data += $this->batchOverview($data['batch']);
+            $data += $this->batchOverview($data['batch'], $includedIds);
             $data += $this->batchUploadResults($data['get_data']);
             $data['pending_attempt'] = PaymentAttempt::where(['batch_log_id' => $data['get_data']->id, 'status' => PaymentAttempt::PENDING])->latest('id')->first();
 
@@ -679,8 +683,9 @@ class RegistrantService
      * number of queries however large the batch is (the view used to run
      * several queries per row), plus the totals for the summary cards.
      */
-    private function batchOverview($batch): array
+    private function batchOverview($batch, $includedIds = null): array
     {
+        $includedIds = collect($includedIds)->map(fn ($id) => (int) $id);
         $ids = $batch->pluck('id');
 
         $confirmed = Registrant::whereIn('stage_id', $ids)->orderByDesc('id')->get()->keyBy('stage_id');
@@ -697,7 +702,7 @@ class RegistrantService
 
         $roomNames = $this->roomNames($confirmed->pluck('room_no'));
 
-        $members = $batch->map(function ($stage) use ($confirmed, $paid, $lookupNames, $roomNames) {
+        $members = $batch->map(function ($stage) use ($confirmed, $paid, $lookupNames, $roomNames, $includedIds) {
             $registrant = $confirmed[$stage->id] ?? null;
             $fee = (float) ($registrant->total_fee ?? 0);
             $amountPaid = (float) ($paid[$stage->id] ?? 0);
@@ -705,6 +710,10 @@ class RegistrantService
             return (object) [
                 'stage' => $stage,
                 'registrant' => $registrant,
+                // Registered here (new) or an already-registered person the batch includes.
+                'included' => $includedIds->contains((int) $stage->id),
+                'payment_status' => ! $registrant ? 'Awaiting confirmation'
+                    : ($amountPaid >= $fee ? 'Paid in full' : ($amountPaid > 0 ? 'Part-paid' : 'Not paid')),
                 'name' => strtoupper(trim(title_names($stage->title, $lookupNames).' '.$stage->first_name.' '.$stage->other_names.' '.$stage->surname)),
                 'gender' => $lookupNames[$stage->gender] ?? null,
                 'room' => $registrant && $registrant->room_no ? ($roomNames[$registrant->room_no] ?? null) : null,
@@ -719,6 +728,8 @@ class RegistrantService
             'members' => $members,
             'summary' => (object) [
                 'members' => $members->count(),
+                'new_members' => $members->reject(fn ($m) => $m->included)->count(),
+                'included' => $members->filter(fn ($m) => $m->included)->count(),
                 'confirmed' => $members->filter(fn ($m) => $m->registrant)->count(),
                 'total_fee' => $members->sum('fee'),
                 'paid' => $members->sum('paid'),
@@ -775,12 +786,17 @@ class RegistrantService
             $fee = (float) ($record->total_fee ?? 0);
 
             return (object) [
+                'id' => $match->id,
+                'stage_id' => $match->stage_id ? (int) $match->stage_id : null,
+                'included' => $match->included_at !== null,
                 'row_no' => $match->row_no,
                 'name' => strtoupper(trim($match->first_name.' '.$match->surname)),
                 'registration_no' => $record->registration_no ?? null,
                 'registered_as' => $stage && (int) $stage->batch_no !== 0 ? 'In another batch' : 'Individually',
                 'confirmed' => (bool) $record,
                 'payment' => ! $record ? 'Awaiting confirmation' : ((float) ($paid[$stage->id] ?? 0) >= $fee ? 'Paid in full' : 'Balance due'),
+                // Gone, or registered for another event: can't be included.
+                'includable' => $stage && (string) $stage->event_id === (string) $match->event_id,
                 'room' => $record && $record->room_no ? ($rooms[$record->room_no] ?? null) : null,
             ];
         })->values();
@@ -833,7 +849,7 @@ class RegistrantService
 
         $existing = app(DuplicateRegistrantChecker::class)->findExisting($batch->event_id, $data['first_name'], $data['surname'], $data['date_of_birth'], $data['phone_number']);
         if ($existing) {
-            if ((int) $existing->batch_no === (int) $batch->batch_no) {
+            if ((int) $existing->batch_no === (int) $batch->batch_no || $batch->includedStageIds()->contains((int) $existing->id)) {
                 return back()->with('info', "{$name} is already a member of this batch.");
             }
 
@@ -843,7 +859,7 @@ class RegistrantService
                 ['event_id' => $batch->event_id, 'first_name' => trim($data['first_name']), 'surname' => trim($data['surname'])]
             );
 
-            return back()->with('info', "{$name} is already registered for this event, so they weren't added again. They're listed under Already registered.");
+            return back()->with('info', "{$name} is already registered for this event, so they weren't added again. They're listed under Already registered, where you can include them in this batch.");
         }
 
         // Is Student / Institution Name were given once for the whole batch at upload.
@@ -883,6 +899,61 @@ class RegistrantService
         });
 
         return back()->with('success', "{$name} was added to your batch and confirmed.");
+    }
+
+    /**
+     * Include an already-registered person from the upload in this batch:
+     * they keep their own registration (number, login, payments) and are
+     * confirmed and paid for with the batch from now on. Never registers
+     * them again.
+     */
+    public function batchIncludeMember(BatchLog $batch, BatchUploadMatch $match)
+    {
+        $name = strtoupper(trim($match->first_name.' '.$match->surname));
+
+        if (! $match->included_at) {
+            $match->update(['included_at' => now()]);
+        }
+
+        return back()->with('success', "{$name} is now included in your batch. Their registration and anything already paid stay as they are; you can confirm and pay for them with the batch.");
+    }
+
+    public function batchIncludeAll(BatchLog $batch)
+    {
+        $count = BatchUploadMatch::where(['batch_log_id' => $batch->id, 'kind' => BatchUploadMatch::EXISTING])
+            ->whereNull('included_at')
+            ->whereHas('stage', fn ($q) => $q->where('event_id', $batch->event_id))
+            ->update(['included_at' => now()]);
+
+        return $count > 0
+            ? back()->with('success', $count.' already-registered '.Str::plural('person', $count).' '.($count === 1 ? 'is' : 'are').' now included in your batch.')
+            : back()->with('info', 'Everyone already registered is already included in your batch.');
+    }
+
+    /**
+     * Take an included person back out of the batch. Their own registration
+     * is untouched. Refused once the batch has paid, or is paying, for them,
+     * so a batch payment always stays with its batch.
+     */
+    public function batchExcludeMember(BatchLog $batch, BatchUploadMatch $match)
+    {
+        $name = strtoupper(trim($match->first_name.' '.$match->surname));
+
+        if (! $match->included_at) {
+            return back()->with('info', "{$name} is not included in your batch.");
+        }
+
+        $paidByBatch = OnlinePayment::where(['reg_id' => $match->stage_id, 'batch_no' => $batch->batch_no])->exists();
+        $beingPaid = PaymentAttempt::where(['batch_log_id' => $batch->id, 'status' => PaymentAttempt::PENDING])->get()
+            ->contains(fn ($attempt) => collect($attempt->allocation)->contains(fn ($line) => (int) ($line['registrant_id'] ?? 0) === (int) $match->stage_id && (float) ($line['amount_paid'] ?? 0) > 0));
+
+        if ($paidByBatch || $beingPaid) {
+            return back()->with('error', "{$name} can't be removed from your batch: ".($paidByBatch ? 'the batch has already paid for them.' : 'a batch payment for them is still being processed.'));
+        }
+
+        $match->update(['included_at' => null]);
+
+        return back()->with('success', "{$name} was removed from your batch. Their own registration is unchanged.");
     }
 
     public function batchRegistrationConfirmation(array $data)

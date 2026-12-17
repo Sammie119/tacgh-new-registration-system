@@ -84,7 +84,8 @@ class PaymentService
 
     /**
      * The real amount still owed across every registrant actually in this
-     * batch (via batch_no) - the only trustworthy source for that figure,
+     * batch (its own members, via batch_no, and the already-registered people
+     * it includes - BatchLog::memberStageIds) - the only trustworthy source for that figure,
      * since anything the client submits about a batch's total (a hidden
      * form field, or which registrants are even included in the request)
      * can be tampered or incomplete.
@@ -96,8 +97,7 @@ class PaymentService
             return 0;
         }
 
-        return RegistrantStage::where('batch_no', $batchLog->batch_no)
-            ->pluck('id')
+        return $batchLog->memberStageIds()
             ->sum(fn ($stageId) => $this->registrantOutstandingBalance($stageId));
     }
 
@@ -111,6 +111,9 @@ class PaymentService
     {
         if (isset($data['batch'])) {
             $remaining = $paymentDetails['amount'] / 100;
+            // Recorded against the paying batch, also for an included person
+            // who has their own registration elsewhere.
+            $batchNo = $data['batch_no'] ?? null;
 
             // Pass 1: honor the coordinator's claimed per-registrant split
             // for this transaction (session('batch_payment')['reg'] - how
@@ -148,7 +151,7 @@ class PaymentService
                     continue;
                 }
 
-                $this->recordBatchPayment($registrantData, $confirmed_registrant, $paymentDetails, $response, $allocated);
+                $this->recordBatchPayment($registrantData, $confirmed_registrant, $paymentDetails, $response, $allocated, $batchNo);
                 $remaining -= $allocated;
             }
 
@@ -172,7 +175,7 @@ class PaymentService
                     continue;
                 }
 
-                $this->recordBatchPayment($registrantData, $confirmed_registrant, $paymentDetails, $response, $allocated);
+                $this->recordBatchPayment($registrantData, $confirmed_registrant, $paymentDetails, $response, $allocated, $batchNo);
                 $remaining -= $allocated;
             }
         } else {
@@ -196,7 +199,7 @@ class PaymentService
         }
     }
 
-    private function recordBatchPayment($registrantData, Registrant $confirmed_registrant, $paymentDetails, $response, float $amount): void
+    private function recordBatchPayment($registrantData, Registrant $confirmed_registrant, $paymentDetails, $response, float $amount, $batchNo = null): void
     {
         OnlinePayment::create([
             'reg_id' => $registrantData['id'],
@@ -208,7 +211,7 @@ class PaymentService
             'comment' => $response['message'],
             'approved' => 1,
             'approved_at' => date('Y-m-d', strtotime($paymentDetails['paid_at'])),
-            'batch_no' => $registrantData['batch_no'],
+            'batch_no' => $batchNo ?? $registrantData['batch_no'],
             'event_total_fee' => $confirmed_registrant->total_fee,
             'payment_token' => $paymentDetails['id'],
             'paystack_reference' => $paymentDetails['reference'] ?? null,

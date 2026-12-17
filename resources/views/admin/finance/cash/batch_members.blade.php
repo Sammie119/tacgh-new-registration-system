@@ -8,7 +8,7 @@
             <tbody>
             @foreach($members as $m)
                 <tr>
-                    <td>{{ $m['name'] }}<div class="small text-muted">{{ $m['reg_no'] }}</div></td>
+                    <td>{{ $m['name'] }}@if(! empty($m['included']))<span class="badge bg-info text-dark ms-1">Already registered</span>@endif<div class="small text-muted">{{ $m['reg_no'] }}</div></td>
                     <td class="text-end">{{ number_format($m['fee'], 2) }}</td>
                     <td class="text-end">{{ number_format($m['paid'], 2) }}</td>
                     <td class="text-end">{{ number_format($m['balance'], 2) }}</td>

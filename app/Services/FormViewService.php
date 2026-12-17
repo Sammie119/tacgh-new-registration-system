@@ -184,12 +184,17 @@ class FormViewService
             case 'batch_cash_members':
                 $eventId = get_logged_in_user_event_id();
                 $cash = app(\App\Services\Payments\CashPaymentService::class);
-                $members = RegistrantStage::where(['batch_no' => $id, 'event_id' => $eventId])->orderBy('id')->get()
-                    ->map(function ($stage) use ($cash, $eventId) {
+                $batchLog = \App\Models\BatchLog::where(['batch_no' => $id, 'event_id' => $eventId])->first();
+                // Its own members and the already-registered people it includes.
+                $stages = $batchLog ? $batchLog->memberStages() : RegistrantStage::where(['batch_no' => $id, 'event_id' => $eventId])->orderBy('id')->get();
+                $includedIds = $batchLog ? $batchLog->includedStageIds() : collect();
+                $members = $stages->where('event_id', $eventId)
+                    ->map(function ($stage) use ($cash, $eventId, $includedIds) {
                         $owed = $cash->balanceFor($stage, $eventId);
 
                         return $owed['record'] ? [
                             'stage_id' => $stage->id,
+                            'included' => $includedIds->contains((int) $stage->id),
                             'name' => trim(preg_replace('/\s+/', ' ', (string) event_registrant_name($stage->id))),
                             'reg_no' => $owed['record']->registration_no,
                         ] + $owed : null;

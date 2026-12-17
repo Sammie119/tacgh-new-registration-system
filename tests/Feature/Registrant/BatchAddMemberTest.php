@@ -111,7 +111,7 @@ class BatchAddMemberTest extends TestCase
 
         foreach ([1, 2] as $attempt) {
             $this->asBatch()->post(route('batch.add_member'), $this->form())
-                ->assertSessionHas('info', "KWAME ASANTE is already registered for this event, so they weren't added again. They're listed under Already registered.");
+                ->assertSessionHas('info', "KWAME ASANTE is already registered for this event, so they weren't added again. They're listed under Already registered, where you can include them in this batch.");
         }
 
         $this->assertSame(1, RegistrantStage::count());

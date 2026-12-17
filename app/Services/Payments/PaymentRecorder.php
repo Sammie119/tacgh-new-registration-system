@@ -84,7 +84,8 @@ class PaymentRecorder
         if ($attempt->isBatch()) {
             $batchLog = $attempt->batchLog;
 
-            return $batchLog ? ['batch' => RegistrantStage::where('batch_no', $batchLog->batch_no)->get()] : null;
+            // Its own members and the already-registered people it includes.
+            return $batchLog ? ['batch' => $batchLog->memberStages(), 'batch_no' => $batchLog->batch_no] : null;
         }
 
         $stage = $attempt->stage;

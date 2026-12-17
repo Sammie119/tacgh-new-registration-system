@@ -19,6 +19,7 @@
                 $toConfirm = $members->filter(fn ($m) => ! $m->registrant);
                 $batchStep = $summary->members === 0 ? 1 : ($toConfirm->isNotEmpty() ? 2 : ($summary->balance > 0 ? 3 : 5));
                 $notAddedCount = $existing_people->count() + $repeated_rows->count();
+                $notIncluded = $existing_people->filter(fn ($p) => ! $p->included && $p->includable);
                 $batchMessage = match ($batchStep) {
                     1 => $existing_people->isNotEmpty() ? 'Everyone in your upload was already registered, so there is nobody new to confirm or pay for here.' : 'Upload your member list to get started.',
                     2 => 'Confirm each member\'s details. You can pay for members who are already confirmed at any time.',
@@ -63,9 +64,9 @@
                     <div class="card-body py-3 d-flex flex-wrap align-items-center gap-3">
                         <div>
                             <div class="small text-muted"><i class="bi bi-file-earmark-spreadsheet me-1"></i>In your upload</div>
-                            <div class="fs-4 fw-bold">{{ $summary->members + $notAddedCount }} {{ \Illuminate\Support\Str::plural('person', $summary->members + $notAddedCount) }}</div>
+                            <div class="fs-4 fw-bold">{{ $summary->new_members + $notAddedCount }} {{ \Illuminate\Support\Str::plural('person', $summary->new_members + $notAddedCount) }}</div>
                         </div>
-                        <span class="badge rounded-pill bg-success fs-6">{{ $summary->members }} new {{ \Illuminate\Support\Str::plural('registration', $summary->members) }}</span>
+                        <span class="badge rounded-pill bg-success fs-6">{{ $summary->new_members }} new {{ \Illuminate\Support\Str::plural('registration', $summary->new_members) }}</span>
                         @if($existing_people->isNotEmpty())
                             <a href="#alreadyRegistered" class="badge rounded-pill bg-info text-dark fs-6 text-decoration-none">{{ $existing_people->count() }} already registered</a>
                         @endif
@@ -83,7 +84,9 @@
                         <div class="card-body pt-3">
                             <div class="small text-muted"><i class="bi bi-people-fill me-1"></i>Members</div>
                             <div class="fs-2 fw-bold">{{ $summary->members }}</div>
-                            @if($notAddedCount > 0)
+                            @if($summary->included > 0)
+                                <div class="small text-muted" id="memberBreakdown">{{ $summary->new_members }} new, {{ $summary->included }} already registered</div>
+                            @elseif($notAddedCount > 0)
                                 <div class="small text-muted">New registrations in this batch</div>
                             @endif
                         </div>
@@ -149,6 +152,7 @@
                                         <th class="d-none d-lg-table-cell">Phone</th>
                                         <th class="d-none d-sm-table-cell">Token</th>
                                         <th>Status</th>
+                                        <th>Payment</th>
                                         <th class="text-end d-none d-sm-table-cell">Fee</th>
                                         <th class="text-end">Paid</th>
                                         <th style="min-width: 120px">Pay now</th>
@@ -162,20 +166,31 @@
                                         <tr class="registrant_{{ $registrant->id }}">
                                             <td class="d-none d-sm-table-cell">{{ $key }}</td>
                                             <td>
-                                                <div class="fw-semibold">{{ $member->name }}</div>
+                                                <div class="fw-semibold">
+                                                    {{ $member->name }}
+                                                    @if($member->included)
+                                                        <span class="badge bg-info text-dark ms-1">Already registered</span>
+                                                    @else
+                                                        <span class="badge bg-light text-success border ms-1">New</span>
+                                                    @endif
+                                                </div>
                                                 <div class="small text-muted">{{ $member->registrant->registration_no ?? 'Not registered yet' }}</div>
-                                                <div class="small d-sm-none">Token: <code>{{ $registrant->token }}</code> · Fee {{ number_format($member->fee, 2) }}</div>
+                                                {{-- An included person's login token and contact details stay theirs. --}}
+                                                <div class="small d-sm-none">@unless($member->included)Token: <code>{{ $registrant->token }}</code> · @endunless Fee {{ number_format($member->fee, 2) }}</div>
                                             </td>
                                             <td class="d-none d-md-table-cell">{{ $member->gender }}</td>
-                                            <td class="d-none d-lg-table-cell">{{ $registrant->date_of_birth }}</td>
-                                            <td class="d-none d-lg-table-cell">{{ $registrant->phone_number }}</td>
-                                            <td class="d-none d-sm-table-cell"><code>{{ $registrant->token }}</code></td>
+                                            <td class="d-none d-lg-table-cell">{{ $member->included ? '—' : $registrant->date_of_birth }}</td>
+                                            <td class="d-none d-lg-table-cell">{{ $member->included ? '—' : $registrant->phone_number }}</td>
+                                            <td class="d-none d-sm-table-cell">@if($member->included)<span class="small text-muted">Own login</span>@else<code>{{ $registrant->token }}</code>@endif</td>
                                             <td>
                                                 @if($member->registrant)
                                                     <span class="badge bg-success">Confirmed</span>
                                                 @else
                                                     <span class="badge bg-warning text-dark">Needs confirming</span>
                                                 @endif
+                                            </td>
+                                            <td>
+                                                <span class="badge {{ match ($member->payment_status) { 'Paid in full' => 'bg-success', 'Part-paid' => 'bg-warning text-dark', 'Not paid' => 'bg-danger', default => 'bg-light text-secondary border' } }}">{{ $member->payment_status }}</span>
                                             </td>
                                             <td class="text-end d-none d-sm-table-cell">{{ number_format($member->fee, 2) }}</td>
                                             <td class="text-end">
@@ -198,7 +213,27 @@
                                             </td>
                                             <td class="d-none d-md-table-cell small">{{ $member->room ?? '—' }}</td>
                                             <td class="text-nowrap">
-                                                @if(! $member->fully_paid)
+                                                @if($member->included)
+                                                    @unless($member->registrant)
+                                                        <x-button
+                                                            type='button'
+                                                            class="btn-icon btn-primary btn-sm"
+                                                            icon="bi bi-pencil-square"
+                                                            name=""
+                                                            data-bs-toggle="modal"
+                                                            data-bs-target="#confirmation"
+                                                            title="Confirm"
+                                                            data-bs-url="/registrant/batch/confirmation/{{ $registrant->id }}"
+                                                        />
+                                                    @endunless
+                                                    @php $includedMatch = $existing_people->firstWhere('stage_id', $registrant->id); @endphp
+                                                    @if($includedMatch)
+                                                        <button type="submit" class="btn btn-outline-secondary btn-sm" form="excludeMember{{ $includedMatch->id }}"
+                                                                title="Remove from this batch (their own registration stays)">
+                                                            <i class="bi bi-person-dash"></i> Remove
+                                                        </button>
+                                                    @endif
+                                                @elseif(! $member->fully_paid)
                                                     <x-button
                                                         type='button'
                                                         class="btn-icon btn-primary btn-sm"
@@ -227,7 +262,7 @@
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="12" class="text-muted">No members in this batch yet.</td>
+                                            <td colspan="13" class="text-muted">No members in this batch yet.</td>
                                         </tr>
                                     @endforelse
                                 </tbody>
@@ -239,6 +274,7 @@
                                         <th class="d-none d-lg-table-cell"></th>
                                         <th class="d-none d-lg-table-cell"></th>
                                         <th class="d-none d-sm-table-cell"></th>
+                                        <th></th>
                                         <th></th>
                                         <th class="text-end d-none d-sm-table-cell">{{ number_format($summary->total_fee, 2) }}</th>
                                         <th class="text-end">{{ number_format($summary->paid, 2) }}</th>
@@ -253,14 +289,28 @@
                 </div>
             </form>
 
+            {{-- Outside the payment form: forms can't be nested. --}}
+            @foreach($existing_people->filter(fn ($p) => $p->included) as $person)
+                <form id="excludeMember{{ $person->id }}" action="{{ route('batch.exclude_member', $person->id) }}" method="post" class="d-none"
+                      onsubmit="return confirm('Remove {{ e($person->name) }} from this batch? Their own registration stays as it is.')">@csrf</form>
+            @endforeach
+
             @if($notAddedCount > 0)
                 <div class="card" id="alreadyRegistered">
                     <div class="card-body pt-3">
                         <h5 class="card-title mb-1">Already registered - not added again</h5>
-                        <p class="small text-muted">
-                            These people from your upload already have their own registration for this event, so they weren't registered a second time.
-                            They aren't confirmed or paid for in this batch - they can sign in with their own login token.
-                        </p>
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                            <p class="small text-muted mb-2">
+                                These people from your upload already have their own registration for this event, so they weren't registered a second time.
+                                Include them in your batch to confirm and pay for them with everyone else - they keep their registration number and own login, and anything already paid still counts, so nobody pays twice.
+                            </p>
+                            @if($notIncluded->count() > 1)
+                                <form action="{{ route('batch.include_all') }}" method="post">
+                                    @csrf
+                                    <button type="submit" class="btn btn-sm btn-primary" id="includeAll"><i class="bi bi-people"></i> Include all ({{ $notIncluded->count() }})</button>
+                                </form>
+                            @endif
+                        </div>
 
                         @if($existing_people->isNotEmpty())
                             <div class="table-responsive">
@@ -274,6 +324,7 @@
                                             <th>Status</th>
                                             <th>Payment</th>
                                             <th class="d-none d-md-table-cell">Room</th>
+                                            <th>In this batch</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -297,6 +348,18 @@
                                                     <span class="badge {{ match ($person->payment) { 'Paid in full' => 'bg-success', 'Balance due' => 'bg-warning text-dark', default => 'bg-light text-secondary border' } }}">{{ $person->payment }}</span>
                                                 </td>
                                                 <td class="d-none d-md-table-cell small">{{ $person->room ?? '—' }}</td>
+                                                <td class="text-nowrap">
+                                                    @if($person->included)
+                                                        <span class="badge bg-primary"><i class="bi bi-check2"></i> Included</span>
+                                                    @elseif($person->includable)
+                                                        <form action="{{ route('batch.include_member', $person->id) }}" method="post">
+                                                            @csrf
+                                                            <button type="submit" class="btn btn-sm btn-outline-primary"><i class="bi bi-person-plus"></i> Include in this batch</button>
+                                                        </form>
+                                                    @else
+                                                        <span class="small text-muted">Not available</span>
+                                                    @endif
+                                                </td>
                                             </tr>
                                         @endforeach
                                     </tbody>

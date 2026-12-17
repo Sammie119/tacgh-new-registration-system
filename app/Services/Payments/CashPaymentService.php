@@ -54,7 +54,8 @@ class CashPaymentService
             throw ValidationException::withMessages(['batch_no' => 'That batch was not found for this event.']);
         }
 
-        $memberIds = RegistrantStage::where(['batch_no' => $batchNo, 'event_id' => $eventId])->pluck('id')->all();
+        // Its own members and the already-registered people it includes.
+        $memberIds = $batch->memberStageIds()->all();
         $amounts = collect($amounts)
             ->mapWithKeys(fn ($amount, $stageId) => [(int) $stageId => (float) $amount])
             ->filter(fn ($amount) => $amount > 0);
@@ -81,8 +82,8 @@ class CashPaymentService
 
         // One lock per event: receipt numbers stay unique and balances can't
         // be double-paid by two finance users at the same moment.
-        [$receipt, $lines] = Cache::lock('cash-receipt:'.$eventId, 30)->block(10, function () use ($amounts, $stages, $eventId, $date, $note, $user) {
-            return DB::transaction(function () use ($amounts, $stages, $eventId, $date, $note, $user) {
+        [$receipt, $lines] = Cache::lock('cash-receipt:'.$eventId, 30)->block(10, function () use ($amounts, $stages, $eventId, $date, $note, $user, $batch) {
+            return DB::transaction(function () use ($amounts, $stages, $eventId, $date, $note, $user, $batch) {
                 $lines = [];
                 foreach ($amounts as $stageId => $amount) {
                     $stage = $stages[$stageId];
@@ -111,7 +112,8 @@ class CashPaymentService
                         'comment' => mb_substr('Cash received by '.($user->name ?? 'finance').($note ? ' – '.$note : ''), 0, 250),
                         'approved' => 1,
                         'approved_at' => $date->toDateString(),
-                        'batch_no' => $stages[$stageId]->batch_no ?: null,
+                        // A batch receipt stays with the batch, also for included people.
+                        'batch_no' => $batch ? $batch->batch_no : ($stages[$stageId]->batch_no ?: null),
                         'event_total_fee' => $line['fee'],
                         'payment_status' => 1,
                     ]);
