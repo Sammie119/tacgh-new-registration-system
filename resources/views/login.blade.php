@@ -7,7 +7,8 @@
     <title>TAC-GH Registration | Login</title>
     <link rel="shortcut icon" href="{{ asset('assets/img/favicon.png') }}" type="image/ico">
 
-    <link rel="stylesheet" href="{{ asset('dist/css/adminlte.css') }}"><!--end::Required Plugin(AdminLTE)--><!-- apexcharts -->
+    <link rel="stylesheet" href="{{ asset('dist/css/adminlte.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/vendor/bootstrap-icons/bootstrap-icons.css') }}"><!--end::Required Plugin(AdminLTE)--><!-- apexcharts -->
 </head>
 <style>
     .divider:after,.divider:before {
@@ -80,8 +81,11 @@
                         </div>
 
                         <!-- Password input -->
-                        <div data-mdb-input-init class="form-outline mb-4">
+                        <div data-mdb-input-init class="form-outline mb-4 input-group">
                             <input type="password" id="password" name="password" class="form-control" style="height: 3rem" placeholder="Enter token" required/>
+                            <button type="button" class="btn btn-outline-secondary password-toggle" data-target="password" aria-label="Show password" aria-pressed="false" style="height: 3rem; width: 3.25rem">
+                                <i class="bi bi-eye"></i>
+                            </button>
                             {{-- <label class="form-label" for="form3Example4">Password</label> --}}
                         </div>
 
@@ -99,6 +103,7 @@
         </div>
     </section>
 </main>
+@include('partials.password-toggle')
 </body>
 </html>
 

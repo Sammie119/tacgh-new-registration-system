@@ -95,8 +95,13 @@
 
                                     <div class="col-12">
                                         <label for="yourPassword" class="form-label">Password</label>
-                                        <input type="password" name="password" class="form-control" id="yourPassword" required>
-                                        <div class="invalid-feedback">Please enter your password!</div>
+                                        <div class="input-group has-validation">
+                                            <input type="password" name="password" class="form-control" id="yourPassword" required>
+                                            <button type="button" class="btn btn-outline-secondary password-toggle" data-target="yourPassword" aria-label="Show password" aria-pressed="false">
+                                                <i class="bi bi-eye"></i>
+                                            </button>
+                                            <div class="invalid-feedback">Please enter your password!</div>
+                                        </div>
                                     </div>
 
                                     <div class="col-12">
@@ -123,6 +128,7 @@
 
 <!-- Template Main JS File -->
 <script src="{{ versioned_asset("assets/js/main.js") }}"></script>
+@include('partials.password-toggle')
 
 </body>
 
