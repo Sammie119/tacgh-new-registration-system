@@ -16,6 +16,7 @@ use App\Http\Controllers\Admin\EventFeesController;
 use App\Http\Controllers\Admin\EventVenueController;
 use App\Http\Controllers\Admin\FinanceController;
 use App\Http\Controllers\Admin\FormController;
+use App\Http\Controllers\Admin\MessageController;
 use App\Http\Controllers\Admin\NotificationLogController;
 use App\Http\Controllers\Admin\PaymentAttemptController;
 use App\Http\Controllers\Admin\PaystackReconciliationController;
@@ -86,6 +87,19 @@ Route::middleware(['auth', 'write'])->group(function () {
 
             Route::controller(ReportController::class)->group(function () {
                 Route::get('/tokens_report', 'tokens')->name('tokens_report');
+            });
+
+            // Custom SMS / WhatsApp messages to registrants.
+            Route::controller(MessageController::class)->group(function () {
+                Route::get('/messages', 'index')->name('messages');
+                Route::get('/messages/create', 'create')->name('messages.create');
+                Route::get('/messages/people', 'people')->name('messages.people');
+                Route::post('/messages/preview', 'preview')->name('messages.preview');
+                Route::post('/messages', 'store')->name('messages.store');
+                Route::get('/messages/{campaign}', 'show')->whereNumber('campaign')->name('messages.show');
+                Route::post('/messages/{campaign}/send_next', 'sendNext')->whereNumber('campaign')->name('messages.send_next');
+                Route::post('/messages/{campaign}/retry_failed', 'retryFailed')->whereNumber('campaign')->name('messages.retry_failed');
+                Route::post('/messages/{campaign}/cancel', 'cancel')->whereNumber('campaign')->name('messages.cancel');
             });
         });
 

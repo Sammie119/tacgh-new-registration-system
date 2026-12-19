@@ -121,9 +121,7 @@ class FinanceService
     /** $includeNoFee: also list people whose fee is 0.00 (Finances page only - they owe nothing). */
     private function financeRows($eventId, ?string $search, bool $includeNoFee = false)
     {
-        $payTotals = OnlinePayment::where('event_id', $eventId)
-            ->selectRaw('reg_id, SUM(amount_paid) as paid_total, MAX(approved) as approved_max')
-            ->groupBy('reg_id');
+        $payTotals = PaymentStatusFilter::payTotals($eventId);
 
         $query = RegistrantStage::query()
             ->join('registrants', function ($join) use ($eventId, $includeNoFee) {
@@ -150,17 +148,7 @@ class FinanceService
 
     private function applyStatusFilter($query, string $status): void
     {
-        $paid = 'COALESCE(pay.paid_total, 0)';
-        $fee = 'registrants.total_fee > 0';
-
-        match ($status) {
-            'unpaid' => $query->whereRaw("{$fee} AND {$paid} <= 0"),
-            'partial' => $query->whereRaw("{$fee} AND {$paid} > 0 AND {$paid} < registrants.total_fee"),
-            'paid' => $query->whereRaw("{$fee} AND {$paid} >= registrants.total_fee"),
-            'approved' => $query->whereRaw("{$fee} AND COALESCE(pay.approved_max, 0) + 0 = 2 AND {$paid} < registrants.total_fee"),
-            'nofee' => $query->whereRaw('registrants.total_fee <= 0'),
-            default => null,
-        };
+        PaymentStatusFilter::apply($query, $status);
     }
 
     public function outstandingBalances($id, ?string $search = null)

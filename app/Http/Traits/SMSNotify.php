@@ -52,18 +52,21 @@ trait SMSNotify
             curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data));
             curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
             curl_setopt($ch, CURLOPT_TIMEOUT, 10);
-            $result = curl_exec($ch);
-            $result = json_decode($result, true);
+            $body = curl_exec($ch);
+            $curlError = curl_error($ch);
             curl_close($ch);
 
-            if ($result['code'] == '2000') {
-                return $result;
-            } else {
-                return $result;
+            if ($body === false) {
+                return ['code' => -99, 'message' => 'Could not reach mNotify: '.$curlError];
             }
 
-        } catch (\Exception $e) {
-            return json_encode(['code' => -99, 'message' => 'Sorry some error occurred '.$e->getMessage()]);
+            // mNotify's answer as it is: success has code 2000; an error may
+            // have no code at all (e.g. {"error": "...ip address..."}).
+            $result = json_decode($body, true);
+
+            return is_array($result) ? $result : ['code' => -99, 'message' => mb_substr((string) $body, 0, 500)];
+        } catch (\Throwable $e) {
+            return ['code' => -99, 'message' => 'Sorry some error occurred '.$e->getMessage()];
         }
     }
 

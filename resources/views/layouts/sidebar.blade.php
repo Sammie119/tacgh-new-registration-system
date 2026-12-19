@@ -74,6 +74,10 @@
             </x-menu-main>
         @endif
 
+        @if(use_roles_sidebar(RolesEnum::SYSTEMADMIN) || use_roles_sidebar(RolesEnum::SUPERADMIN))
+            <x-menu-main title="Messages" route="messages" type="single" icon="bi bi-chat-dots" />
+        @endif
+
         @if(use_roles_sidebar(RolesEnum::SYSTEMADMIN) || use_roles_sidebar(RolesEnum::ROOMALLOCATOR) || use_roles_sidebar(RolesEnum::FINANCE) || use_roles_sidebar(RolesEnum::SUPERADMIN))
             <x-menu-main
                 title="Reports"
