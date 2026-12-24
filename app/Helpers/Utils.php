@@ -19,10 +19,11 @@ class Utils
     public const GHANA_PHONE_REGEX = '/^(0[0-9]{9}|\+233[0-9]{9})$/';
 
     /**
-     * Convert a validated Ghanaian local-format number (0XXXXXXXXX) to the
-     * international format (+233XXXXXXXXX) that SMS/WhatsApp sending and
-     * payment gateways expect. Already-international numbers and empty
-     * values pass through unchanged.
+     * Convert a Ghanaian number to the international format (+233XXXXXXXXX)
+     * that SMS/WhatsApp sending and payment gateways expect. Accepts
+     * 0XXXXXXXXX, 233XXXXXXXXX and +233XXXXXXXXX, with spaces, dashes, dots
+     * or brackets between the digits. Anything else (and empty values) is
+     * returned as given, for validation to reject.
      */
     public static function normalizeGhanaPhone(?string $number): ?string
     {
@@ -31,9 +32,10 @@ class Utils
         }
 
         $number = trim($number);
+        $digits = preg_replace('/[\s\-.()]/', '', $number);
 
-        if (preg_match('/^0[0-9]{9}$/', $number)) {
-            return '+233'.substr($number, 1);
+        if (preg_match('/^0([0-9]{9})$/', $digits, $m) || preg_match('/^\+?233([0-9]{9})$/', $digits, $m)) {
+            return '+233'.$m[1];
         }
 
         return $number;

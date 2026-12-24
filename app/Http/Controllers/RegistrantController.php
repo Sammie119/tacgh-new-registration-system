@@ -91,6 +91,13 @@ class RegistrantController extends Controller
 
     public function batchRegistrationStage(Request $request)
     {
+        // Accept 233XXXXXXXXX and spaced numbers too; stored as +233XXXXXXXXX.
+        foreach (['phone_number', 'whatsapp_number'] as $field) {
+            if ($request->filled($field)) {
+                $request->merge([$field => Utils::normalizeGhanaPhone((string) $request->input($field))]);
+            }
+        }
+
         $request->validate([
             'email' => 'required|email',
             'phone_number' => ['required', 'regex:'.Utils::GHANA_PHONE_REGEX],
@@ -100,8 +107,8 @@ class RegistrantController extends Controller
             'file' => 'required|mimes:csv,xlx,xls,xlsx|max:1048',
         ],
             [
-                'phone_number.regex' => 'Phone number must be a valid Ghanaian number (e.g., 0248000000).',
-                'whatsapp_number.regex' => 'WhatsApp number must be a valid Ghanaian number (e.g., 0248000000).',
+                'phone_number.regex' => 'Phone number must be a valid Ghanaian number (e.g., 0248000000 or 233248000000).',
+                'whatsapp_number.regex' => 'WhatsApp number must be a valid Ghanaian number (e.g., 0248000000 or 233248000000).',
                 'institution_name.required_if' => 'Please enter the institution name.',
             ]);
 

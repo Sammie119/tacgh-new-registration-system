@@ -141,6 +141,11 @@ class RegistrationStageImport extends DefaultValueBinder implements SkipsEmptyRo
             $row['date_of_birth'] = $this->normalizeDateOfBirth($row['date_of_birth']);
         }
 
+        // 0244123456, 233244123456, +233 24 412 3456 ... all become +233244123456.
+        if (isset($row['phone_number']) && $row['phone_number'] !== '') {
+            $row['phone_number'] = Utils::normalizeGhanaPhone((string) $row['phone_number']);
+        }
+
         return $row;
     }
 
@@ -167,6 +172,7 @@ class RegistrationStageImport extends DefaultValueBinder implements SkipsEmptyRo
     {
         return [
             'date_of_birth.date_format' => 'Date of Birth ":input" is not a date we can read - enter it as dd/mm/yyyy, e.g. 30/01/1990.',
+            'phone_number.regex' => 'Phone Number ":input" is not a Ghana number - use 0244123456, 233244123456 or +233244123456.',
         ];
     }
 

@@ -155,7 +155,7 @@ class RegistrationStageImportTest extends TestCase
     }
 
     /** Writes a batch file whose rows differ only in name and Date of Birth. */
-    private function batchFile(array $dates): string
+    private function batchFile(array $dates, array $phones = []): string
     {
         $headings = ['Title', 'First Name', 'Surname', 'Date of Birth', 'Gender', 'Phone Number', 'Marital Status', 'Nationality', 'Position Held', 'Profession', 'Residence Country', 'Languages Spoken', 'Need Accommodation', 'Disability', 'Special Needs'];
         $spreadsheet = new Spreadsheet;
@@ -165,6 +165,9 @@ class RegistrationStageImportTest extends TestCase
             $row = $i + 2;
             $sheet->fromArray(['Mr.', 'Person'.$row, 'Mensah', null, 'Male', '0541234567', 'Single', 'Ghana', 'Member', 'Engineer', 'Ghana', 'English', 'Yes', 'No', 'None'], null, "A{$row}");
             $sheet->setCellValue("D{$row}", $dob);
+            if (isset($phones[$i])) {
+                $sheet->setCellValueExplicit("F{$row}", $phones[$i], \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            }
         }
         $path = tempnam(sys_get_temp_dir(), 'batch').'.xlsx';
         (new Xlsx($spreadsheet))->save($path);
@@ -206,5 +209,48 @@ class RegistrationStageImportTest extends TestCase
         } finally {
             unlink($path);
         }
+    }
+
+    public function test_phone_numbers_are_accepted_with_or_without_the_plus_and_with_spaces(): void
+    {
+        $path = $this->batchFile(
+            ['01/01/1990', '01/01/1991', '01/01/1992', '01/01/1993'],
+            ['233541234567', '+233 54 123 4568', '054-123-4569', '+233541234570'],
+        );
+
+        Excel::import(new RegistrationStageImport(1, '20260101000000', 'coordinator@example.com'), $path);
+        unlink($path);
+
+        $this->assertSame(
+            ['+233541234567', '+233541234568', '+233541234569', '+233541234570'],
+            RegistrantStage::orderBy('date_of_birth')->pluck('phone_number')->all()
+        );
+    }
+
+    public function test_a_phone_number_that_is_not_a_ghana_number_names_the_value(): void
+    {
+        $path = $this->batchFile(['01/01/1990'], ['23354123']);
+
+        try {
+            Excel::import(new RegistrationStageImport(1, '20260101000000', 'coordinator@example.com'), $path);
+            $this->fail('Expected a validation failure.');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('"23354123"', $e->failures()[0]->errors()[0]);
+            $this->assertStringContainsString('233244123456', $e->failures()[0]->errors()[0]);
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function test_normalize_ghana_phone_handles_each_format(): void
+    {
+        $this->assertSame('+233244123456', \App\Helpers\Utils::normalizeGhanaPhone('0244123456'));
+        $this->assertSame('+233244123456', \App\Helpers\Utils::normalizeGhanaPhone('233244123456'));
+        $this->assertSame('+233244123456', \App\Helpers\Utils::normalizeGhanaPhone('+233244123456'));
+        $this->assertSame('+233244123456', \App\Helpers\Utils::normalizeGhanaPhone(' +233 (24) 412-3456 '));
+        $this->assertSame('12345', \App\Helpers\Utils::normalizeGhanaPhone('12345'));
+        $this->assertSame('+44 20 7946 0958', \App\Helpers\Utils::normalizeGhanaPhone('+44 20 7946 0958'));
+        $this->assertSame('', \App\Helpers\Utils::normalizeGhanaPhone(''));
+        $this->assertNull(\App\Helpers\Utils::normalizeGhanaPhone(null));
     }
 }

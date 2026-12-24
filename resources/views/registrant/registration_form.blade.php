@@ -365,7 +365,7 @@
                                                             oninput="clearError2(1)"
                                                         />
                                                         <div class="error-message" id="errorMsgg">
-                                                            Please enter a valid Ghanaian phone number (e.g., 0248000000).
+                                                            Please enter a valid Ghanaian phone number (e.g., 0248000000 or 233248000000).
                                                         </div><br>
                                                     </div>
                                                     <div class="col-md-3">
@@ -380,7 +380,7 @@
                                                             oninput="clearError2(2)"
                                                         />
                                                         <div class="error-message" id="errorMsgg2">
-                                                            Please enter a valid Ghanaian phone number (e.g., 0248000000).
+                                                            Please enter a valid Ghanaian phone number (e.g., 0248000000 or 233248000000).
                                                         </div><br>
                                                     </div>
                                                     <div class="col-md-3">
@@ -580,16 +580,19 @@
             const phoneInput2 = document.querySelectorAll('.phoneInput2');
             const errorMsgg = document.getElementById('errorMsgg');
             const errorMsgg2 = document.getElementById('errorMsgg2');
-            const regex = /^(0[0-9]{9}|\+233[0-9]{9})$/;
+            const regex = /^(0[0-9]{9}|\+?233[0-9]{9})$/;
+            // Spaces, dashes, dots and brackets are allowed between digits; the server tidies them.
+            const clean = value => value.replace(/[\s\-.()]/g, '');
+            const valid = input => regex.test(clean(input.value));
 
-            if (!regex.test(phoneInput2[0].value)) {
+            if (!valid(phoneInput2[0])) {
                 errorMsgg.style.display = 'block';
-                if (!regex.test(phoneInput2[1].value)) {
+                if (!valid(phoneInput2[1])) {
                     errorMsgg2.style.display = 'block';
                 }
                 return false;
             }
-            if (!regex.test(phoneInput2[1].value)) {
+            if (!valid(phoneInput2[1])) {
                 errorMsgg2.style.display = 'block';
                 return false;
             }
