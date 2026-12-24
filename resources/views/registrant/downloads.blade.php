@@ -8,8 +8,15 @@
         </tr>
     </thead>
     <tbody>
-        @isset($registrant)
-            @forelse(\App\Models\Admin\Download::where('event_id', $registrant->event_id)->get() as $key => $download)
+        {{-- The signed-in registrant's or batch's event. Never clears the
+             session: the batch page has no $registrant, and forgetting it
+             here signed the batch out after every page load. --}}
+        @php
+            $downloadsOwner = is_object($registrant ?? null) ? $registrant : session('registrant');
+            $downloadsEventId = is_object($downloadsOwner) ? $downloadsOwner->event_id : null;
+        @endphp
+        @if($downloadsEventId)
+            @forelse(\App\Models\Admin\Download::where('event_id', $downloadsEventId)->get() as $key => $download)
                 <tr>
                     <td style="width: 50px">{{ ++$key }}</td>
                     <td>{{ $download->file_name }}</td>
@@ -23,8 +30,6 @@
                     <th colspan="5">No Data Found</th>
                 </tr>
             @endforelse
-        @else
-            <?php session()->forget('registrant'); ?>
-        @endisset
+        @endif
     </tbody>
 </table>

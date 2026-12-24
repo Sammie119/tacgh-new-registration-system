@@ -178,13 +178,23 @@ class BatchIncludeExistingTest extends TestCase
         $match = $this->existingMatch($kwame);
         $otherBatch = BatchLog::create(['batch_no' => 99, 'event_id' => $this->event->id, 'email' => 'x@example.com', 'confirmed' => 'No', 'token' => 'BTOK2', 'total_registration_fees' => 0]);
 
-        $this->post(route('batch.include_member', $match->id))->assertForbidden();
-        $this->withSession(['registrant' => $kwame])->post(route('batch.include_member', $match->id))->assertForbidden();
-        $this->asBatch($otherBatch)->post(route('batch.include_member', $match->id))->assertForbidden();
-        $this->asBatch($otherBatch)->post(route('batch.exclude_member', $match->id))->assertForbidden();
+        // Not signed in to a batch: back to the login page, with the reason.
+        $this->post(route('batch.include_member', $match->id))
+            ->assertRedirect(route('registrant_login', absolute: false))->assertSessionHas('error');
+        $this->withSession(['registrant' => $kwame])->post(route('batch.include_member', $match->id))
+            ->assertRedirect(route('registrant_login', absolute: false));
+        $this->withSession(['registrant' => $kwame])->post(route('batch.include_all'))
+            ->assertRedirect(route('registrant_login', absolute: false));
+
+        // Another batch's person, or a repeated row: back to the batch page, with the reason.
+        $this->asBatch($otherBatch)->post(route('batch.include_member', $match->id))
+            ->assertRedirect(route('registrant_page_batch', absolute: false))->assertSessionHas('error');
+        $this->asBatch($otherBatch)->post(route('batch.exclude_member', $match->id))
+            ->assertRedirect(route('registrant_page_batch', absolute: false));
 
         $repeat = $this->batch->uploadMatches()->create(['event_id' => $this->event->id, 'row_no' => 9, 'first_name' => 'Kwame', 'surname' => 'Mensah', 'kind' => BatchUploadMatch::REPEAT, 'first_row' => 3]);
-        $this->asBatch()->post(route('batch.include_member', $repeat->id))->assertForbidden();
+        $this->asBatch()->post(route('batch.include_member', $repeat->id))
+            ->assertRedirect(route('registrant_page_batch', absolute: false))->assertSessionHas('error');
 
         $this->assertNull($match->fresh()->included_at);
     }
@@ -356,5 +366,32 @@ class BatchIncludeExistingTest extends TestCase
         $this->actingAs($finance)->from(route('payments'))->post(route('cash_payment.batch'), [
             'batch_no' => $this->batch->batch_no, 'date_received' => now()->toDateString(), 'amounts' => [$ama->id => 100],
         ])->assertSessionHasErrors('amounts');
+    }
+
+    /**
+     * The real flow: log in with the batch token, open the batch page, then
+     * include. Opening the page used to sign the batch out (the downloads
+     * list forgot the session), so both Include buttons were refused.
+     */
+    public function test_a_batch_that_logged_in_and_opened_its_page_can_include(): void
+    {
+        $this->batch->update(['phone_number' => '+233249990000', 'token' => 'BATCHTOK10']);
+        $a = $this->existingMatch($this->person('Kwame'));
+        $b = $this->existingMatch($this->person('Ama'));
+        $c = $this->existingMatch($this->person('Yaw'));
+
+        $this->post(route('registrant_login'), ['email' => '0249990000', 'password' => 'BATCHTOK10'])
+            ->assertRedirect(route('registrant_page_batch', absolute: false));
+
+        $this->get(route('registrant_page_batch'))->assertOk()->assertSee('Include all');
+        $this->assertInstanceOf(BatchLog::class, session('registrant'));
+
+        $this->post(route('batch.include_member', $a->id))->assertSessionHas('success');
+        $this->assertNotNull($a->fresh()->included_at);
+
+        $this->get(route('registrant_page_batch'))->assertOk();
+        $this->post(route('batch.include_all'))->assertSessionHas('success');
+        $this->assertNotNull($b->fresh()->included_at);
+        $this->assertNotNull($c->fresh()->included_at);
     }
 }

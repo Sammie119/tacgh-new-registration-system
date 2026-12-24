@@ -12,7 +12,9 @@ use App\Models\Registrant;
 use App\Models\RegistrantStage;
 use App\Services\Admin\PaymentService;
 use App\Services\Registrant\RegistrantService;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class RegistrantController extends Controller
 {
@@ -254,13 +256,28 @@ class RegistrantController extends Controller
         return $this->registrant->batchExcludeMember($batch, $this->batchMatch($batch, $match));
     }
 
-    /** An already-registered person listed on the session's own batch, for its event. */
+    /**
+     * An already-registered person listed on the session's own batch, for its
+     * event. Anything else goes back to the batch page with the reason.
+     */
     protected function batchMatch(BatchLog $batch, $matchId): BatchUploadMatch
     {
-        $match = BatchUploadMatch::with('stage')->where(['id' => $matchId, 'batch_log_id' => $batch->id, 'kind' => BatchUploadMatch::EXISTING])->first();
+        $match = BatchUploadMatch::with('stage')->where(['id' => $matchId, 'batch_log_id' => $batch->id])->first();
 
-        if (! $match || ! $match->stage || (string) $match->stage->event_id !== (string) $batch->event_id) {
-            abort(403, 'You are not authorized to perform this action.');
+        $reason = match (true) {
+            ! $match => 'they are not on your batch upload',
+            $match->kind !== BatchUploadMatch::EXISTING => 'they are not an already-registered person',
+            ! $match->stage => 'their registration was removed',
+            (string) $match->stage->event_id !== (string) $batch->event_id => 'they are registered for another event',
+            default => null,
+        };
+
+        if ($reason) {
+            Log::warning('Batch action refused', ['route' => request()->route()?->getName(), 'batch_log_id' => $batch->id, 'match_id' => $matchId, 'reason' => $reason]);
+            $name = $match ? strtoupper(trim($match->first_name.' '.$match->surname)) : 'This person';
+
+            throw new HttpResponseException(redirect(route('registrant_page_batch', absolute: false))
+                ->with('error', "{$name} can't be changed in this batch: {$reason}."));
         }
 
         return $match;
@@ -295,12 +312,19 @@ class RegistrantController extends Controller
     }
 
     /** Require the logged-in session to be a batch coordinator. */
+    /**
+     * The batch this browser is signed in to. Anyone else (signed out, or
+     * signed in to an individual registration) is sent to the login page.
+     */
     protected function authorizeBatchSession(): BatchLog
     {
         $session = session('registrant');
 
         if (! $session instanceof BatchLog) {
-            abort(403, 'You are not authorized to perform this action.');
+            Log::warning('Batch action refused', ['route' => request()->route()?->getName(), 'session' => get_debug_type($session), 'session_id' => is_object($session) ? ($session->id ?? null) : null, 'reason' => 'not signed in as a batch']);
+
+            throw new HttpResponseException(redirect(route('registrant_login', absolute: false))
+                ->with('error', "You're no longer signed in to your batch. Log in with your batch token and try again."));
         }
 
         return $session;

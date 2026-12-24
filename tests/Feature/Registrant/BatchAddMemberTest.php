@@ -93,8 +93,8 @@ class BatchAddMemberTest extends TestCase
 
     public function test_only_a_logged_in_batch_can_add_members(): void
     {
-        $this->post(route('batch.add_member'), $this->form())->assertForbidden();
-        $this->get(route('batch.new_member'))->assertForbidden();
+        $this->post(route('batch.add_member'), $this->form())->assertRedirect(route('registrant_login', absolute: false));
+        $this->get(route('batch.new_member'))->assertRedirect(route('registrant_login', absolute: false));
 
         $this->assertSame(0, RegistrantStage::count());
     }
