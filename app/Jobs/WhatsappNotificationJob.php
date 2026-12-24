@@ -37,16 +37,14 @@ class WhatsappNotificationJob
     }
 
     /**
-     * Execute the job. Returns whether waapi accepted the message.
+     * Execute the job. Returns whether ChatbotsAfrica accepted the message.
      */
     public function handle(): bool
     {
-        $response = $this->sendWhatsApp($this->to, $this->msg);
-        $decoded = json_decode($response, true);
-        $success = is_array($decoded) && ($decoded['status'] ?? null) === 'success';
+        $result = $this->sendWhatsApp($this->to, $this->msg);
+        $success = (bool) ($result['ok'] ?? false);
         if (! $success) {
-            $reason = is_array($decoded) ? ($decoded['message'] ?? $decoded['error'] ?? null) : $response;
-            $this->error = is_string($reason) && $reason !== '' ? $reason : 'No reason given';
+            $this->error = $result['error'] ?? 'No reason given';
         }
 
         NotificationLog::create([
@@ -54,7 +52,7 @@ class WhatsappNotificationJob
             'recipient' => $this->to,
             'message' => $this->msg,
             'success' => $success,
-            'response' => $response,
+            'response' => ($result['raw'] ?? '') !== '' ? $result['raw'] : ($result['error'] ?? null),
             'registrant_id' => $this->registrantId,
             'event_id' => $this->eventId ?? ($this->registrantId ? RegistrantStage::find($this->registrantId)?->event_id : null),
         ]);
@@ -62,7 +60,7 @@ class WhatsappNotificationJob
         return $success;
     }
 
-    /** Why waapi didn't send it, after handle() returned false. */
+    /** Why ChatbotsAfrica didn't send it, after handle() returned false. */
     public function error(): ?string
     {
         return $this->error;

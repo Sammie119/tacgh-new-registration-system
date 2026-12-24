@@ -9,6 +9,9 @@
 
 namespace App\Http\Traits;
 
+use App\Helpers\Utils;
+use Illuminate\Support\Facades\Http;
+
 trait SMSNotify
 {
     public function sendMessage($to, $message, $type = 'sms'): void
@@ -16,7 +19,6 @@ trait SMSNotify
         if ($type == 'sms') {
             $this->sendSms($to, $message);
         } elseif ($type == 'whatsapp') {
-            //            $this->sendWhatsAppNotification($to,$message);
             $this->sendWhatsApp($to, $message);
         } else {
             return;
@@ -70,43 +72,56 @@ trait SMSNotify
         }
     }
 
-    public function sendWhatsApp($to, $message)
+    /**
+     * WhatsApp through ChatbotsAfrica (official WhatsApp Business API).
+     * Free text only reaches people who messaged the business number in the
+     * last 24 hours; anyone else needs an approved template.
+     *
+     * @return array{ok: bool, error: ?string, message_id: ?string, raw: string}
+     */
+    public function sendWhatsApp($to, $message): array
     {
-        $to = substr($to, 1);
-        $apiKey = config('reg_notification.whatsapp_waapi.apiKey');
-        $endpoint = config('reg_notification.whatsapp_waapi.api_endpoint');
+        $apiKey = (string) config('reg_notification.whatsapp_chatbotsafrica.api_key');
+        $baseUrl = rtrim((string) config('reg_notification.whatsapp_chatbotsafrica.base_url'), '/');
 
-        $curl = curl_init();
-
-        curl_setopt_array($curl, [
-            CURLOPT_URL => $endpoint,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_ENCODING => '',
-            CURLOPT_MAXREDIRS => 10,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_TIMEOUT => 10,
-            CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
-            CURLOPT_CUSTOMREQUEST => 'POST',
-            CURLOPT_POSTFIELDS => json_encode([
-                'chatId' => $to.'@c.us',
-                'message' => $message,
-            ]),
-            CURLOPT_HTTPHEADER => [
-                'accept: application/json',
-                "authorization: Bearer $apiKey",
-                'content-type: application/json',
-            ],
-        ]);
-
-        $response = curl_exec($curl);
-        $err = curl_error($curl);
-
-        curl_close($curl);
-
-        if ($err) {
-            return 'cURL Error #:'.$err;
-        } else {
-            return $response;
+        if ($apiKey === '') {
+            return ['ok' => false, 'error' => 'WhatsApp is not set up (CHATBOTSAFRICA_API_KEY missing)', 'message_id' => null, 'raw' => ''];
         }
+
+        // International format, digits only, no "+": 233241234567.
+        $destination = preg_replace('/\D/', '', Utils::normalizeGhanaPhone(trim((string) $to)));
+
+        try {
+            $response = Http::connectTimeout(5)->timeout(15)->acceptJson()
+                ->post($baseUrl.'/send/message', [
+                    'apikey' => $apiKey,
+                    'destination' => $destination,
+                    'message' => $message,
+                ]);
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'error' => 'Could not reach ChatbotsAfrica: '.$e->getMessage(), 'message_id' => null, 'raw' => ''];
+        }
+
+        $raw = (string) $response->body();
+        $body = $response->json();
+        $body = is_array($body) ? $body : [];
+        $status = $body['status'] ?? null;
+        $errors = array_values(array_filter((array) ($body['errors'] ?? []), fn ($e) => is_string($e) && $e !== ''));
+
+        $ok = $response->successful() && ! $errors
+            && ($body['success'] ?? true) !== false
+            && ! ($status === false || (is_string($status) && in_array(strtolower($status), ['error', 'failed', 'fail'], true)));
+
+        $error = null;
+        if (! $ok) {
+            $message = $body['message'] ?? $body['error'] ?? null;
+            $error = $errors ? implode(' ', $errors)
+                : (is_string($message) && $message !== '' ? $message : 'HTTP '.$response->status());
+        }
+
+        // The WhatsApp message id (wamid), wherever the reply puts it.
+        preg_match('/wamid\.[A-Za-z0-9=_\-]+/', $raw, $m);
+
+        return ['ok' => $ok, 'error' => $error, 'message_id' => $m[0] ?? null, 'raw' => $raw];
     }
 }

@@ -7,15 +7,16 @@ use App\Jobs\WhatsappNotificationJob;
 use App\Models\NotificationLog;
 use App\Models\RegistrantStage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class NotificationLogTest extends TestCase
 {
     use RefreshDatabase;
 
-    // SMSNotify::sendSms()/sendWhatsApp() make raw curl_exec() calls, which
-    // can't be intercepted with Http::fake(). Partial-mocking the job lets
-    // us test the logging logic in handle() without a real network call.
+    // SMSNotify::sendSms() makes raw curl_exec() calls, which can't be
+    // intercepted with Http::fake(). Partial-mocking the job lets us test
+    // the logging logic in handle() without a real network call.
 
     public function test_sms_job_records_a_successful_notification_log(): void
     {
@@ -72,48 +73,92 @@ class NotificationLogTest extends TestCase
         ]);
     }
 
-    public function test_whatsapp_job_records_a_successful_notification_log(): void
+    // WhatsApp goes through ChatbotsAfrica with Laravel's Http client, so it is faked.
+
+    private function chatbotsAfrica(): void
     {
-        $job = \Mockery::mock(WhatsappNotificationJob::class, ['233541234567', 'Hello', 42])->makePartial();
-        $job->shouldReceive('sendWhatsApp')->once()->andReturn(
-            '{"data":{"status":"success"},"status":"success"}'
-        );
-
-        $job->handle();
-
-        $this->assertDatabaseHas('notification_logs', [
-            'channel' => 'whatsapp',
-            'success' => 1,
-            'registrant_id' => 42,
-        ]);
+        config(['reg_notification.whatsapp_chatbotsafrica' => ['api_key' => 'wa_live_test', 'base_url' => 'https://api.chatbotsafrica.com/api/v1.0']]);
     }
 
-    public function test_whatsapp_job_records_an_application_level_failure(): void
+    public function test_whatsapp_job_sends_through_chatbotsafrica_and_logs_success(): void
     {
-        // Real observed failure payload from waapi.app when the linked
-        // WhatsApp session has disconnected.
-        $job = \Mockery::mock(WhatsappNotificationJob::class, ['233541234567', 'Hello', null])->makePartial();
-        $job->shouldReceive('sendWhatsApp')->once()->andReturn(
-            '{"message":"Instance is not ready (status: qr). Please wait until the instance is in ready status before sending messages.","errors":[],"status":"error"}'
-        );
+        $this->chatbotsAfrica();
+        Http::fake(['api.chatbotsafrica.com/*' => Http::response(['status' => 'success', 'message_id' => 'wamid.HBgMMjMzNTQxMjM0NTY3FQIAERgS'])]);
 
-        $job->handle();
+        $this->assertTrue((new WhatsappNotificationJob('+233541234567', 'Hello', 42))->handle());
 
-        $this->assertDatabaseHas('notification_logs', [
-            'channel' => 'whatsapp',
-            'success' => 0,
-        ]);
+        Http::assertSent(fn ($request) => $request->url() === 'https://api.chatbotsafrica.com/api/v1.0/send/message'
+            && $request['apikey'] === 'wa_live_test'
+            && $request['destination'] === '233541234567'
+            && $request['message'] === 'Hello');
+        $this->assertDatabaseHas('notification_logs', ['channel' => 'whatsapp', 'success' => 1, 'registrant_id' => 42]);
+        $this->assertStringContainsString('wamid.', NotificationLog::sole()->response);
     }
 
-    public function test_whatsapp_job_records_a_curl_failure(): void
+    public function test_whatsapp_local_number_is_sent_in_international_format(): void
     {
-        $job = \Mockery::mock(WhatsappNotificationJob::class, ['233541234567', 'Hello', null])->makePartial();
-        $job->shouldReceive('sendWhatsApp')->once()->andReturn('cURL Error #:Operation timed out');
+        $this->chatbotsAfrica();
+        Http::fake(['api.chatbotsafrica.com/*' => Http::response(['status' => 'success'])]);
 
-        $job->handle();
+        (new WhatsappNotificationJob('0541234567', 'Hello'))->handle();
 
-        $log = NotificationLog::first();
-        $this->assertFalse($log->success);
-        $this->assertSame('cURL Error #:Operation timed out', $log->response);
+        Http::assertSent(fn ($request) => $request['destination'] === '233541234567');
+    }
+
+    public function test_whatsapp_job_keeps_chatbotsafricas_validation_errors(): void
+    {
+        $this->chatbotsAfrica();
+        Http::fake(['api.chatbotsafrica.com/*' => Http::response(['errors' => ['The destination field is required.']], 422)]);
+
+        $job = new WhatsappNotificationJob('+233541234567', 'Hello');
+
+        $this->assertFalse($job->handle());
+        $this->assertSame('The destination field is required.', $job->error());
+        $this->assertDatabaseHas('notification_logs', ['channel' => 'whatsapp', 'success' => 0]);
+    }
+
+    public function test_whatsapp_job_reports_a_refusal_in_a_200_reply(): void
+    {
+        $this->chatbotsAfrica();
+        Http::fake(['api.chatbotsafrica.com/*' => Http::response(['status' => 'error', 'message' => 'Outside the 24 hour window'])]);
+
+        $job = new WhatsappNotificationJob('+233541234567', 'Hello');
+
+        $this->assertFalse($job->handle());
+        $this->assertSame('Outside the 24 hour window', $job->error());
+    }
+
+    public function test_whatsapp_job_treats_success_false_as_a_refusal(): void
+    {
+        $this->chatbotsAfrica();
+        Http::fake(['api.chatbotsafrica.com/*' => Http::response(['success' => false, 'message' => 'Insufficient wallet balance'])]);
+
+        $job = new WhatsappNotificationJob('+233541234567', 'Hello');
+
+        $this->assertFalse($job->handle());
+        $this->assertSame('Insufficient wallet balance', $job->error());
+    }
+
+    public function test_whatsapp_job_records_a_connection_failure(): void
+    {
+        $this->chatbotsAfrica();
+        Http::fake(fn () => throw new \Illuminate\Http\Client\ConnectionException('Operation timed out'));
+
+        $job = new WhatsappNotificationJob('+233541234567', 'Hello');
+
+        $this->assertFalse($job->handle());
+        $this->assertStringStartsWith('Could not reach ChatbotsAfrica: Operation timed out', NotificationLog::sole()->response);
+    }
+
+    public function test_whatsapp_without_an_api_key_sends_nothing(): void
+    {
+        config(['reg_notification.whatsapp_chatbotsafrica.api_key' => '']);
+        Http::fake();
+
+        $job = new WhatsappNotificationJob('+233541234567', 'Hello');
+
+        $this->assertFalse($job->handle());
+        $this->assertStringContainsString('CHATBOTSAFRICA_API_KEY', $job->error());
+        Http::assertNothingSent();
     }
 }

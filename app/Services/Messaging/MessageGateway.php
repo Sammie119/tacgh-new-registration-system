@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Sends one message through the existing notification jobs (mNotify SMS,
- * waapi WhatsApp), so it is also logged under Notification Delivery.
+ * ChatbotsAfrica WhatsApp), so it is also logged under Notification Delivery.
  * Its own class so tests can replace it.
  */
 class MessageGateway

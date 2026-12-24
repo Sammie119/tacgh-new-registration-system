@@ -417,13 +417,13 @@ class MessagesTest extends TestCase
         $this->assertStringContainsString('ip address', \App\Models\NotificationLog::sole()->response);
     }
 
-    public function test_whatsapp_job_keeps_waapis_reason(): void
+    public function test_whatsapp_job_keeps_the_services_reason(): void
     {
         $job = \Mockery::mock(\App\Jobs\WhatsappNotificationJob::class, ['+233541234567', 'Hello'])->makePartial();
-        $job->shouldReceive('sendWhatsApp')->once()->andReturn(json_encode(['message' => 'Instance is not ready (status: qr).', 'status' => 'error']));
+        $job->shouldReceive('sendWhatsApp')->once()->andReturn(['ok' => false, 'error' => 'Outside the 24 hour window', 'message_id' => null, 'raw' => '{"status":"error"}']);
 
         $this->assertFalse($job->handle());
-        $this->assertSame('Instance is not ready (status: qr).', $job->error());
+        $this->assertSame('Outside the 24 hour window', $job->error());
     }
 
     public function test_a_failed_message_shows_the_services_reason(): void

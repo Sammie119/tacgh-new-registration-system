@@ -23,7 +23,7 @@ Fill in `.env`:
 - `DB_*` — your local database connection
 - `GTPAY_*` — GTBank/myghpay gateway credentials (sandbox values from your provider)
 - `PAYSTACK_*` — Paystack gateway credentials
-- `WHATSAPP_*` — waapi.app WhatsApp notification credentials
+- `CHATBOTSAFRICA_*` — ChatbotsAfrica WhatsApp credentials (`CHATBOTSAFRICA_API_KEY` = the chatbot's `wa_live_...` key)
 - `APIV2_MNOTIFY_API_KEY`, `MNOTIFY_*` — mNotify SMS credentials
 
 Then:
@@ -82,12 +82,12 @@ Offline payments are recorded manually by Finance-role users via financial clear
 
 ## Notifications
 
-SMS (mNotify) and WhatsApp (waapi.app) notifications (`App\Jobs\SmsNotificationJob`, `App\Jobs\WhatsappNotificationJob`) are dispatched and run synchronously, in-process, as part of the request or Artisan command that triggers them (registration, batch import, payment confirmation) — there's no queue, cron, or Supervisor-managed worker involved. `::dispatch()` on these job classes runs `handle()` immediately since neither implements `ShouldQueue`.
+SMS (mNotify) and WhatsApp (ChatbotsAfrica) notifications (`App\Jobs\SmsNotificationJob`, `App\Jobs\WhatsappNotificationJob`) are dispatched and run synchronously, in-process, as part of the request or Artisan command that triggers them (registration, batch import, payment confirmation) — there's no queue, cron, or Supervisor-managed worker involved. `::dispatch()` on these job classes runs `handle()` immediately since neither implements `ShouldQueue`.
 
-The tradeoff: the triggering request blocks briefly on the live mNotify/waapi.app HTTP call before returning a response. Both `sendSms()` and `sendWhatsApp()` (`App\Http\Traits\SMSNotify`) set a 5s connect / 10s total cURL timeout, so a stalled or unreachable provider adds at most ~10s to the request rather than hanging indefinitely. There's no retry — a failed call just returns an error payload/string that isn't currently surfaced back to the end user (see the `catch` block in `sendSms()` and the `$err` check in `sendWhatsApp()` if you want to add failure handling later).
+The tradeoff: the triggering request blocks briefly on the live mNotify/ChatbotsAfrica HTTP call before returning a response. Both `sendSms()` and `sendWhatsApp()` (`App\Http\Traits\SMSNotify`) set a 5s connect / 10s total cURL timeout, so a stalled or unreachable provider adds at most ~10s to the request rather than hanging indefinitely. There's no retry — a failed call just returns an error payload/string that isn't currently surfaced back to the end user (see the `catch` block in `sendSms()` and the `$err` check in `sendWhatsApp()` if you want to add failure handling later).
 
 This app previously ran notifications through a real queue drained by a global HTTP middleware on every request, which made arbitrary unrelated page loads pay the full cost — including live SMS/WhatsApp API calls — of someone else's notification backlog. That middleware has been removed; sending synchronously as part of the same request that needs the notification avoids that problem entirely, at the cost of that one request being slightly slower.
 
 **Verified working (2026-07-28):** both SMS and WhatsApp were confirmed with real test sends — mNotify and waapi.app both returned real success responses (message IDs, delivery confirmation).
 
-If WhatsApp ever stops sending again, check for `"Instance is not ready (status: qr)."` in the `sendWhatsApp()` response — that means the WhatsApp Business session on waapi.app's dashboard has disconnected (this can happen if the linked phone goes offline too long, similar to WhatsApp Web) and needs to be reconnected by scanning a QR code there; it's not a code issue. You can check current status without the dashboard via `GET https://waapi.app/api/v1/instances/{instance_id}/client/status` (Bearer auth with `WHATSAPP_APIKEY`) — `instanceStatus` will read `"qr"` when disconnected, `"ready"` when working. SMS is independent of this and unaffected either way.
+WhatsApp is sent through **ChatbotsAfrica** (official WhatsApp Business API, `POST {CHATBOTSAFRICA_BASE_URL}/send/message` with `{apikey, destination: "233XXXXXXXXX", message}`), using Laravel's `Http` client with a 5s connect / 15s timeout. Meta only delivers free text to people who messaged the business number in the last 24 hours; anyone else needs an approved template (`/send/message/template`, not used yet). Sending needs wallet credit (`GET /wallet/balance?apikey=`). A refused message is logged under Notification Delivery with ChatbotsAfrica's reason.

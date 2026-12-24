@@ -9,9 +9,10 @@ return [
         //        'sms_mgs'=>env('SMS_MSG',''),
     ],
 
-    'whatsapp_waapi' => [
-        'apiKey' => env('WHATSAPP_APIKEY', ''),
-        'api_endpoint' => env('WHATSAPP_ENDPOINT', ''),
+    // WhatsApp: ChatbotsAfrica (official WhatsApp Business API).
+    'whatsapp_chatbotsafrica' => [
+        'api_key' => env('CHATBOTSAFRICA_API_KEY', ''),
+        'base_url' => env('CHATBOTSAFRICA_BASE_URL', 'https://api.chatbotsafrica.com/api/v1.0'),
     ],
 
 ];
