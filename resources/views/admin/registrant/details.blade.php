@@ -154,6 +154,16 @@
     </div>
 
     <div class="modal-footer">
+        @if(can_write([\App\Enums\RolesEnum::SYSTEMADMIN, \App\Enums\RolesEnum::SUPERADMIN, \App\Enums\RolesEnum::REGISTRAR]))
+            {{-- Swap this pop-up's body for the edit form. --}}
+            <x-button
+                type="button"
+                class="btn-primary btn-round"
+                icon="bi bi-pencil-square"
+                name="Edit details"
+                onclick="const m = this.closest('.modal'); m.querySelector('.modal-title').textContent = 'Edit Registrant'; window.loadModalBody(m, '/execute_form/edit/registrant/{{ $registrant->id }}');"
+            />
+        @endif
         <x-button
             type='button'
             class="btn-danger btn-round"

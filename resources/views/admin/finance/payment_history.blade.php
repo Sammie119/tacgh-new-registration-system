@@ -30,7 +30,12 @@
                     <td>{{ $payment->date_paid }}</td>
                     <td>{{ $member_status }}</td>
                     <td>{{ $payment->comment }}</td>
-                    <td>
+                    <td class="text-nowrap">
+                        @if(($can_transfer ?? false) && $payment->payment_mode !== \App\Models\Admin\OnlinePayment::CLEARANCE_MODE && (float) $payment->amount_paid > 0)
+                            <a href="{{ route('payment_transfer.create', $payment) }}" class="btn btn-sm btn-outline-primary mb-1" title="Move this payment to another registrant">
+                                <i class="bi bi-arrow-left-right"></i> Transfer
+                            </a>
+                        @endif
                         @if($payment->payment_mode === 'cash' && $payment->payment_token)
                             {{-- Cash recorded in error: void the whole receipt (all members on it). --}}
                             <form method="POST" action="{{ route('cash_payment.void', $payment->payment_token) }}" class="d-flex gap-1">
@@ -49,6 +54,23 @@
             </tbody>
         </table>
     </div>
+
+    @if(isset($transfers) && $transfers->isNotEmpty())
+        <h6 class="mt-3">Transfers</h6>
+        <ul class="small mb-3">
+            @foreach($transfers as $t)
+                <li>
+                    GHS {{ number_format($t->amount, 2) }} @if($t->reference)(<code>{{ $t->reference }}</code>)@endif
+                    @if((int) $t->to_stage_id === $stage_id)
+                        transferred <strong>in</strong> from {{ event_registrant_name($t->from_stage_id) }}
+                    @else
+                        transferred <strong>out</strong> to {{ event_registrant_name($t->to_stage_id) }}
+                    @endif
+                    on {{ $t->created_at->format('j M Y, g:i a') }}@if($t->transferredBy) by {{ $t->transferredBy->name }}@endif — {{ $t->reason }}
+                </li>
+            @endforeach
+        </ul>
+    @endif
 
     <div class="modal-footer">
         <x-button

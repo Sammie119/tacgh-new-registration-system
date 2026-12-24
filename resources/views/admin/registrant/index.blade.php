@@ -58,6 +58,7 @@
                                 </tr>
                                 </thead>
                                 <tbody>
+                                @php $canEditRegistrants = can_write([\App\Enums\RolesEnum::SYSTEMADMIN, \App\Enums\RolesEnum::SUPERADMIN, \App\Enums\RolesEnum::REGISTRAR]); @endphp
                                 @forelse($registrants as $key => $registrant)
                                     @php
                                         $confirmed_registrant = $registrant->stage;
@@ -96,6 +97,20 @@
                                             @endif
                                         </td>
                                         <td class="text-end text-nowrap">
+                                            @if($canEditRegistrants)
+                                                <x-button
+                                                    type="button"
+                                                    class="btn-sm btn-outline-primary"
+                                                    icon="bi bi-pencil-square"
+                                                    name="Edit"
+                                                    title="Edit details"
+                                                    data-bs-toggle="modal"
+                                                    data-bs-target="#exampleModal"
+                                                    data-bs-title="Edit Registrant"
+                                                    data-bs-size="modal-xl"
+                                                    data-bs-url="/execute_form/edit/registrant/{{ $registrant->id }}"
+                                                />
+                                            @endif
                                             {{-- Check-in is for room staff with Write access; Registrars only view. --}}
                                             @if($confirmed_registrant && can_write([\App\Enums\RolesEnum::SYSTEMADMIN, \App\Enums\RolesEnum::ROOMALLOCATOR, \App\Enums\RolesEnum::SUPERADMIN]))
                                                 @php $attendanceUrl = route('registrant.attendance', $registrant->id); @endphp

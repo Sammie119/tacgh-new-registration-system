@@ -217,6 +217,13 @@ class FormViewService
                     ? 'Fully Paid'
                     : ((int) $data['payments']->max('approved') === 2 ? 'Approved' : 'Disapproved');
 
+                // Payments moved to or from this person, newest first.
+                $data['transfers'] = \App\Models\PaymentTransfer::where('event_id', $eventId)
+                    ->where(fn ($q) => $q->where('from_stage_id', $id)->orWhere('to_stage_id', $id))
+                    ->with('transferredBy:id,name')->latest('id')->get();
+                $data['stage_id'] = (int) $id;
+                $data['can_transfer'] = can_write([RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN]);
+
                 return view('admin.finance.payment_history', $data);
 
             case 'registrant_details':

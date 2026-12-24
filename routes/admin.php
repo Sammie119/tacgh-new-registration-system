@@ -19,8 +19,10 @@ use App\Http\Controllers\Admin\FormController;
 use App\Http\Controllers\Admin\MessageController;
 use App\Http\Controllers\Admin\NotificationLogController;
 use App\Http\Controllers\Admin\PaymentAttemptController;
+use App\Http\Controllers\Admin\PaymentTransferController;
 use App\Http\Controllers\Admin\PaystackReconciliationController;
 use App\Http\Controllers\Admin\PromotionController;
+use App\Http\Controllers\Admin\RegistrantUpdateController;
 use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\RegistrantController;
 use Illuminate\Support\Facades\Route;
@@ -111,6 +113,11 @@ Route::middleware(['auth', 'write'])->group(function () {
             });
         });
 
+        // Correcting a registrant's details: admins and Registrars (not room staff).
+        Route::group(['middleware' => ['role:'.RolesEnum::SYSTEMADMIN->value.'|'.RolesEnum::SUPERADMIN->value.'|'.RolesEnum::REGISTRAR->value]], function () {
+            Route::put('/registrants/{stage}', [RegistrantUpdateController::class, 'update'])->whereNumber('stage')->name('registrants.update');
+        });
+
         Route::group(['middleware' => ['role:'.RolesEnum::SYSTEMADMIN->value.'|'.RolesEnum::ROOMALLOCATOR->value.'|'.RolesEnum::SUPERADMIN->value]], function () {
 
             Route::controller(AccommodationController::class)->group(function () {
@@ -155,6 +162,11 @@ Route::middleware(['auth', 'write'])->group(function () {
                 Route::post('/cash_payment', 'store')->name('cash_payment');
                 Route::post('/cash_payment/batch', 'storeBatch')->name('cash_payment.batch');
                 Route::post('/cash_payment/{receipt}/void', 'void')->name('cash_payment.void');
+            });
+            Route::controller(PaymentTransferController::class)->group(function () {
+                Route::get('/payments/{payment}/transfer', 'create')->whereNumber('payment')->name('payment_transfer.create');
+                Route::post('/payments/{payment}/transfer/review', 'review')->whereNumber('payment')->name('payment_transfer.review');
+                Route::post('/payments/{payment}/transfer', 'store')->whereNumber('payment')->name('payment_transfer.store');
             });
             Route::controller(PaymentAttemptController::class)->group(function () {
                 Route::get('/payment_attempts', 'index')->name('payment_attempts');

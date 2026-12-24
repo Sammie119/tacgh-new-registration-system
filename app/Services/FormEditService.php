@@ -10,9 +10,13 @@ use App\Models\Admin\DropdownCategory;
 use App\Models\Admin\Event;
 use App\Models\Admin\EventVenue;
 use App\Models\Admin\Form;
+use App\Models\Admin\OnlinePayment;
 use App\Models\FinancialEpisode;
+use App\Models\Registrant;
+use App\Models\RegistrantStage;
 use App\Models\User;
 use App\Services\Admin\AuthService;
+use App\Services\Registrant\RegistrantService;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
@@ -33,6 +37,7 @@ class FormEditService
         'forms' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN],
         'financial_entry' => [RolesEnum::SYSTEMADMIN, RolesEnum::FINANCE, RolesEnum::SUPERADMIN],
         'downloads' => [RolesEnum::SYSTEMADMIN],
+        'registrant' => [RolesEnum::SYSTEMADMIN, RolesEnum::SUPERADMIN, RolesEnum::REGISTRAR],
     ];
 
     public static function edit($type, $id)
@@ -93,6 +98,15 @@ class FormEditService
                 $data['download'] = Download::find($id);
 
                 return view('admin.downloads.create', $data);
+
+            case 'registrant':
+                $data['registrant'] = RegistrantStage::find($id);
+                abort_if(! $data['registrant'] || (string) $data['registrant']->event_id !== (string) get_logged_in_user_event_id(), 404, 'Registrant not found in this event.');
+                $data['confirmed_registrant'] = Registrant::primaryFor($id, $data['registrant']->event_id);
+                $data['amount_paid'] = (float) OnlinePayment::where('reg_id', $id)->actualPayments()->sum('amount_paid');
+                $data += app(RegistrantService::class)->batchMemberFormData($data['registrant']->event_id);
+
+                return view('admin.registrant.edit', $data);
 
             default:
                 return 'No Form Selected';

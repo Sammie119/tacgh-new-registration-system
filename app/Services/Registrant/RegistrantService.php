@@ -373,34 +373,51 @@ class RegistrantService
 
     }
 
-    public function individualRegistrationUpdate(array $data)
+    /**
+     * Change a confirmed registrant's accommodation / registration fee
+     * choice: recalculates the total (with any active promotion) and the
+     * amounts on their payments. Shared by the registrant's own update and
+     * the admin edit. Returns why it was refused, or null when saved.
+     */
+    public function updateFeeChoices($stageId, $accommodationFeeId, $registrationFeeId): ?string
     {
-        $paid = OnlinePayment::where('reg_id', $data['reg_id'])->sum('amount_paid');
+        $newTotal = Utils::eventRegistrationFee($accommodationFeeId) + Utils::eventRegistrationFee($registrationFeeId);
+        $paid = OnlinePayment::where('reg_id', $stageId)->sum('amount_paid');
 
-        if ($paid > (Utils::eventRegistrationFee($data['accommodation_fee']) + Utils::eventRegistrationFee($data['registration_fee']))) {
-            return back()->with('error', 'Select Registration Fee less than or equal to paid amount.');
+        if ($paid > $newTotal) {
+            return 'Select Registration Fee less than or equal to paid amount.';
         }
 
         // Changing the fee selection can move a registrant into or out of
         // an active promotion window - re-resolve promotion_id here too,
         // same as the initial confirmation snapshot.
-        $eventId = Registrant::where('stage_id', $data['reg_id'])->value('event_id');
+        $eventId = Registrant::where('stage_id', $stageId)->value('event_id');
         $promotion = Promotion::currentlyActiveFor($eventId);
 
-        $result = Registrant::where('stage_id', $data['reg_id'])->update([
-            'accommodation_type' => $data['accommodation_fee'],
-            'accommodation_fee' => Utils::eventRegistrationFee($data['accommodation_fee']),
-            'registration_type' => $data['registration_fee'],
-            'registration_fee' => Utils::eventRegistrationFee($data['registration_fee']),
-            'total_fee' => Utils::eventRegistrationFee($data['accommodation_fee']) + Utils::eventRegistrationFee($data['registration_fee']),
+        $result = Registrant::where('stage_id', $stageId)->update([
+            'accommodation_type' => $accommodationFeeId,
+            'accommodation_fee' => Utils::eventRegistrationFee($accommodationFeeId),
+            'registration_type' => $registrationFeeId,
+            'registration_fee' => Utils::eventRegistrationFee($registrationFeeId),
+            'total_fee' => $newTotal,
             'promotion_id' => $promotion?->id,
         ]);
 
         if ($result) {
-            OnlinePayment::where('reg_id', $data['reg_id'])->update([
-                'amount_to_pay' => Utils::eventRegistrationFee($data['accommodation_fee']) + Utils::eventRegistrationFee($data['registration_fee']),
-                'event_total_fee' => Utils::eventRegistrationFee($data['accommodation_fee']) + Utils::eventRegistrationFee($data['registration_fee']),
+            OnlinePayment::where('reg_id', $stageId)->update([
+                'amount_to_pay' => $newTotal,
+                'event_total_fee' => $newTotal,
             ]);
+        }
+
+        return null;
+    }
+
+    public function individualRegistrationUpdate(array $data)
+    {
+        $error = $this->updateFeeChoices($data['reg_id'], $data['accommodation_fee'], $data['registration_fee']);
+        if ($error) {
+            return back()->with('error', $error);
         }
 
         return back()->with('success', 'Registration Detail Updated Successful!!!');
@@ -739,7 +756,7 @@ class RegistrantService
     }
 
     /** Dropdowns and fee options the batch member form needs. */
-    private function batchMemberFormData($eventId): array
+    public function batchMemberFormData($eventId): array
     {
         return [
             'title' => Utils::getLookups(22),
