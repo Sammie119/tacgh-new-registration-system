@@ -405,7 +405,7 @@ class FinanceService
     {
         $confirmed_registrant = DB::table('vw_registration')->where(['registration_no' => $data['registration_no'], 'event_id' => get_logged_in_user_event_id()])->first();
         if (! $confirmed_registrant) {
-            return redirect(route('payments', absolute: false))->with('error', 'Registration No. was not found!!!');
+            return redirect()->to(url()->previous(route('payments', absolute: false)))->with('error', 'Registration No. was not found!!!');
         }
 
         $batch_no = RegistrantStage::find($confirmed_registrant->stage_id)?->batch_no;
@@ -439,10 +439,10 @@ class FinanceService
                 ])
                 ->log('Online payment correction recorded');
 
-            return redirect(route('payments', absolute: false))->with('success', 'Online Payment Entry Created Successfully!!!');
+            return redirect()->to(url()->previous(route('payments', absolute: false)))->with('success', 'Payment confirmed successfully.');
         }
 
-        return redirect(route('payments', absolute: false))->with('error', 'Online Payment Entry Creation Unsuccessful!!!');
+        return redirect()->to(url()->previous(route('payments', absolute: false)))->with('error', 'Payment could not be recorded.');
     }
 
     public function checkPaymentConfirmation($reference)

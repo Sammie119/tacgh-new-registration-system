@@ -26,12 +26,12 @@
                                         type="button"
                                         icon="bi bi-plus-lg"
                                         class="btn-primary rounded-pill"
-                                        title="Add Online Payment"
-                                        name="Online Payment"
+                                        title="Confirm Payment"
+                                        name="Confirm Payment"
                                         data-bs-size="modal-lg" {{--sizes: modal-sm, modal-lg, modal-xl, modal-fullscreen--}}
                                         data-bs-toggle="modal"
                                         data-bs-target="#exampleModal"
-                                        data-bs-title="Add Online Payment"
+                                        data-bs-title="Confirm Payment"
                                         data-bs-url="/execute_form/create/online_payment_correction"
                                     />
                                     <x-button

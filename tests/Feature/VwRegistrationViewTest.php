@@ -104,4 +104,48 @@ class VwRegistrationViewTest extends TestCase
             'event_id' => $event->id,
         ]);
     }
+
+    public function test_record_payment_from_payment_attempts_returns_to_payment_attempts(): void
+    {
+        $role = Role::create(['name' => RolesEnum::FINANCE->value]);
+        $user = User::factory()->create();
+        $user->assignRole($role);
+        $event = $this->createEvent();
+        $user->update(['event_id' => $event->id]);
+        $this->createConfirmedRegistrant($event, [], ['registration_no' => 'REG-43']);
+
+        $response = $this->actingAs($user)
+            ->from(route('payment_attempts'))
+            ->post(route('store_online_payment_correction'), [
+                'registration_no' => 'REG-43',
+                'payment_mode' => 'Paystack',
+                'transaction_no' => 'TXN-2',
+                'amount_paid' => 200,
+                'date_paid' => now()->toDateString(),
+            ]);
+
+        $response->assertRedirect(route('payment_attempts'));
+        $response->assertSessionHas('success', 'Payment confirmed successfully.');
+        $this->assertDatabaseHas('online_payments', ['transaction_no' => 'TXN-2', 'event_id' => $event->id]);
+    }
+
+    public function test_finance_pages_show_confirm_and_record_payment_buttons(): void
+    {
+        $role = Role::create(['name' => RolesEnum::FINANCE->value]);
+        $user = User::factory()->create();
+        $user->assignRole($role);
+        $event = $this->createEvent();
+        $user->update(['event_id' => $event->id]);
+
+        $this->actingAs($user)->get(route('payments'))
+            ->assertOk()
+            ->assertSee('Confirm Payment')
+            ->assertDontSee('Add Online Payment');
+
+        $this->actingAs($user)->get(route('payment_attempts'))
+            ->assertOk()
+            ->assertSee('Record Payment')
+            ->assertSee('/execute_form/create/online_payment_correction', false)
+            ->assertSee('id="exampleModal"', false);
+    }
 }

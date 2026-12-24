@@ -19,7 +19,23 @@
         <section class="section">
             <div class="card">
                 <div class="card-body">
-                    <h5 class="card-title mb-0">Payment Attempts</h5>
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <h5 class="card-title mb-0">Payment Attempts</h5>
+                        @if(page_writable())
+                            <x-button
+                                type="button"
+                                icon="bi bi-plus-lg"
+                                class="btn-primary rounded-pill ms-auto"
+                                title="Record Payment"
+                                name="Record Payment"
+                                data-bs-size="modal-lg"
+                                data-bs-toggle="modal"
+                                data-bs-target="#exampleModal"
+                                data-bs-title="Record Payment"
+                                data-bs-url="/execute_form/create/online_payment_correction"
+                            />
+                        @endif
+                    </div>
                     <p class="small text-muted">
                         Every Paystack checkout started for this event. An attempt only counts as a payment once Paystack confirms it;
                         pending ones are checked automatically every 15 minutes and expire after 24 hours.
@@ -134,4 +150,6 @@
         </section>
 
     </main>
+
+    <x-modal />
 @endsection

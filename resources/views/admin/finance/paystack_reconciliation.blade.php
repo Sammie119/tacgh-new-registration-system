@@ -96,7 +96,7 @@
                                                     <button type="submit" class="btn btn-sm btn-success text-nowrap">Record now</button>
                                                 </form>
                                             @else
-                                                <span class="small text-muted">Started before attempts were tracked – record via Online Payment</span>
+                                                <span class="small text-muted">Started before attempts were tracked – record via Confirm Payment</span>
                                             @endif
                                         </td>
                                     </tr>
@@ -111,7 +111,7 @@
                 <div class="card" data-section="not-on-paystack">
                     <div class="card-body">
                         <h5 class="card-title">2. Recorded, not found on Paystack</h5>
-                        <p class="small text-muted">Online payments recorded here whose transaction isn't among Paystack's successful payments for this period. Manual entries made with "Online Payment" are left out when they were logged; older manual entries may still appear.</p>
+                        <p class="small text-muted">Online payments recorded here whose transaction isn't among Paystack's successful payments for this period. Manual entries made with "Confirm Payment" are left out when they were logged; older manual entries may still appear.</p>
                         @if($not_on_paystack->isEmpty())
                             <p class="text-success mb-0"><i class="bi bi-check-circle-fill"></i> Nothing to check.</p>
                         @else

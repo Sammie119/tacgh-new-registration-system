@@ -66,7 +66,7 @@ class PaystackReconciliationController extends Controller
 
         $attempt = PaymentAttempt::where('reference', $reference)->first();
         if (! $attempt || (int) $attempt->event_id !== get_logged_in_user_event_id()) {
-            return back()->with('error', "No payment attempt for {$reference} in this event, so the app can't tell who paid. Record it with Online Payment instead.");
+            return back()->with('error', "No payment attempt for {$reference} in this event, so the app can't tell who paid. Record it with Confirm Payment instead.");
         }
 
         try {
