@@ -216,16 +216,11 @@ class RegistrantService
                 $msg = 'Congrats '.$results->first_name.' for your interest in '.$event->name.'. Registration is incomplete until full payment of the Event registration fee is made.'."\n".'Login token : '.$token :
                 $msg = 'Congrats '.$results->first_name.' for your interest in '.$event->name.'. Use the details below to complete your Registration process.'."\n".'Login token : '.$token;
 
-            WhatsappNotificationJob::dispatch($results->whatsapp_number, $msg, $results->id);
+            $delivery = $this->sendLoginToken($msg, $results->whatsapp_number, $results->phone_number, $results->residence_country_id == 64, $results->id);
 
-            if ($results->residence_country_id == 64) {
-                SmsNotificationJob::dispatch($results->phone_number, $msg, $results->id);
-            }
-            //                $this->sendSms($results->phone_number, $msg);
-
-            //            $this->sendWhatsApp($results->whatsapp_number, $msg);
-
-            return redirect(route('registrant_login', absolute: false))->with('success', 'Registration Successful!!. Check your SMS/Whatsapp for further instructions.');
+            return redirect(route('registrant_login', absolute: false))
+                ->with('success', 'Registration Successful!! '.self::tokenDeliveryNote($delivery))
+                ->with('new_token', ['token' => $token, 'kind' => 'individual', 'login' => $results->phone_number, 'delivery' => $delivery]);
         }
 
         return back()->with('error', 'Role Creation Unsuccessful!!!');
@@ -482,11 +477,46 @@ class RegistrantService
             $msg = 'Congrats for your interest in '.$event->name.'. Registration is incomplete until full payment of the Event registration fee is made.'."\n".'Login token : '.$token :
             $msg = 'Congrats for your interest in '.$event->name.'. Use the details below to complete your Registration process.'."\n".'Login token : '.$token;
 
-        WhatsappNotificationJob::dispatch($results->whatsapp_number, $msg, $results->id);
+        $delivery = $this->sendLoginToken($msg, $results->whatsapp_number, $results->phone_number, true, $results->id);
 
-        SmsNotificationJob::dispatch($results->phone_number, $msg, $results->id);
+        return redirect(route('registrant_login', absolute: false))
+            ->with('success', self::batchUploadSummary($import).' '.self::tokenDeliveryNote($delivery))
+            ->with('new_token', ['token' => $token, 'kind' => 'batch', 'login' => $results->phone_number, 'delivery' => $delivery]);
+    }
 
-        return redirect(route('registrant_login', absolute: false))->with('success', self::batchUploadSummary($import));
+    /**
+     * Send a new login token by WhatsApp (and SMS when $sms), right now, so
+     * the login page can say whether each went through. The jobs aren't
+     * queued: dispatchSync() returns their handle() result.
+     *
+     * @return array{whatsapp: string, sms: string} each 'sent', 'failed' or 'skipped'
+     */
+    private function sendLoginToken(string $msg, ?string $whatsapp, ?string $phone, bool $sms, int $stageId): array
+    {
+        $send = function (string $job, ?string $to) use ($msg, $stageId): string {
+            if (! $to) {
+                return 'failed';
+            }
+            try {
+                return $job::dispatchSync($to, $msg, $stageId) === true ? 'sent' : 'failed';
+            } catch (\Throwable $e) {
+                Log::warning('Login token could not be sent', ['job' => $job, 'error' => $e->getMessage()]);
+
+                return 'failed';
+            }
+        };
+
+        return [
+            'whatsapp' => $send(WhatsappNotificationJob::class, $whatsapp),
+            'sms' => $sms ? $send(SmsNotificationJob::class, $phone) : 'skipped',
+        ];
+    }
+
+    private static function tokenDeliveryNote(array $delivery): string
+    {
+        return in_array('sent', $delivery, true)
+            ? 'Your login token is shown below and was also sent to your phone.'
+            : "Your login token is shown below. We couldn't send it to your phone, so please write it down.";
     }
 
     /** "8 new members registered. 2 already registered and 1 listed twice were not added again..." */
@@ -510,7 +540,7 @@ class RegistrantService
             }
         }
 
-        return 'Registration Successful!! '.$message.' Check your SMS/WhatsApp for your login token.';
+        return 'Registration Successful!! '.$message;
     }
 
     public function registrantLogin(array $data)

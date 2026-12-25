@@ -76,7 +76,7 @@
 
                         <!-- Email input -->
                         <div data-mdb-input-init class="form-outline mb-4">
-                            <input type="text" id="email" name="email" class="form-control" style="height: 3rem" placeholder="Enter your email/phone number" autofocus required/>
+                            <input type="text" id="email" name="email" class="form-control" style="height: 3rem" placeholder="Enter your email/phone number" value="{{ old('email', session('new_token')['login'] ?? '') }}" @unless(session('new_token')) autofocus @endunless required/>
                             {{-- <label class="form-label" for="form3Example3">Email address</label> --}}
                         </div>
 
@@ -104,6 +104,9 @@
     </section>
 </main>
 @include('partials.password-toggle')
+@if(session('new_token'))
+    @include('partials.new-token-modal', ['newToken' => session('new_token')])
+@endif
 </body>
 </html>
 
