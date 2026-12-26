@@ -12,6 +12,7 @@ use App\Models\Admin\EventFees;
 use App\Models\Admin\EventVenue;
 use App\Models\Admin\OnlinePayment;
 use App\Models\BatchLog;
+use App\Models\BatchUploadMatch;
 use App\Models\Registrant;
 use App\Models\RegistrantStage;
 use App\Models\User;
@@ -69,7 +70,7 @@ class BatchRoomAllocationStatusTest extends TestCase
      * A batch-7 member. $paid: 'full', 'none'. $confirmed=false means no
      * registration record yet.
      */
-    private function member(string $name, int $gender = self::MALE, string $dob = '1990-01-01', string $paid = 'full', bool $confirmed = true, int $needRoom = 1): RegistrantStage
+    private function member(string $name, int $gender = self::MALE, string $dob = '1990-01-01', string $paid = 'full', bool $confirmed = true, int $needRoom = 1, int $batchNo = 7): RegistrantStage
     {
         $i = ++$this->seq;
         $stage = RegistrantStage::create([
@@ -77,7 +78,7 @@ class BatchRoomAllocationStatusTest extends TestCase
             'marital_status' => 1, 'nationality_id' => 1, 'phone_number' => sprintf('+2335400%05d', $i), 'whatsapp_number' => sprintf('+2335400%05d', $i),
             'email' => "b{$i}@example.com", 'address' => 'Address', 'position_held' => 1, 'profession' => 1, 'residence_country_id' => 1,
             'languages_spoken' => 'English', 'need_accommodation' => $needRoom, 'emergency_contacts_name' => 'Contact', 'attendance_type' => 'In-Person',
-            'event_id' => $this->event->id, 'disability' => 0, 'confirmed' => $confirmed ? 'Yes' : 'No', 'token' => "BT{$i}", 'batch_no' => 7,
+            'event_id' => $this->event->id, 'disability' => 0, 'confirmed' => $confirmed ? 'Yes' : 'No', 'token' => "BT{$i}", 'batch_no' => $batchNo,
         ]);
         if (! $confirmed) {
             return $stage;
@@ -235,5 +236,85 @@ class BatchRoomAllocationStatusTest extends TestCase
 
         $this->actingAs($this->allocator)->get('/execute_form/view/batch_registrants/7')
             ->assertSeeInOrder(['ESI', 'Part-paid – GHS 60.00 due', 'Awaiting payment']);
+    }
+
+    public function test_batches_can_be_searched_by_number_coordinator_email_or_phone(): void
+    {
+        BatchLog::create(['batch_no' => 20260101, 'event_id' => $this->event->id, 'email' => 'choir@example.com', 'phone_number' => '+233241112222', 'confirmed' => 'No', 'token' => 'BTOK8', 'total_registration_fees' => 0]);
+        $found = fn (string $search) => $this->actingAs($this->allocator)->get(route('batch_room_allocation', ['search' => $search]))
+            ->assertOk()->viewData('batches')->pluck('batch_no')->map(fn ($n) => (int) $n)->all();
+
+        $this->assertSame([20260101], $found('202601'));
+        $this->assertSame([7], $found('LEADER@'));
+        $this->assertSame([20260101], $found('0241112222'));   // local format matches +233...
+        $this->assertSame([20260101], $found('24111'));
+        $this->assertSame([20260101, 7], $found(''));
+
+        $this->actingAs($this->allocator)->get(route('batch_room_allocation', ['search' => 'nobody']))
+            ->assertSee('No batches match &quot;nobody&quot;.', false)
+            ->assertSee('Clear');
+    }
+
+    /** Someone who registered on their own (batch_no 0) and is listed in batch 7's upload; $included: the leader included them. */
+    private function individualInBatch(string $name, bool $included = true, string $paid = 'full'): RegistrantStage
+    {
+        $stage = $this->member($name, paid: $paid, batchNo: 0);
+        BatchUploadMatch::create([
+            'batch_log_id' => BatchLog::where('batch_no', 7)->value('id'), 'event_id' => $this->event->id, 'row_no' => 1,
+            'first_name' => $name, 'surname' => 'Test', 'kind' => BatchUploadMatch::EXISTING, 'stage_id' => $stage->id,
+            'included_at' => $included ? now() : null,
+        ]);
+
+        return $stage;
+    }
+
+    public function test_included_individuals_count_in_the_batch_columns(): void
+    {
+        $room = $this->room();
+        $this->member('Own');                              // batch member, eligible
+        $placed = $this->individualInBatch('HandPlaced');
+        $this->individualInBatch('Waiting');               // included, paid, no room yet
+        $this->individualInBatch('NotIncluded', included: false);
+
+        $this->actingAs($this->allocator)->post(route('add_roommate'), ['registration_no' => Registrant::where('stage_id', $placed->id)->value('registration_no'), 'room_id' => $room->id, 'event_id' => $this->event->id])
+            ->assertSessionHas('success');
+
+        $this->actingAs($this->allocator)->get(route('batch_room_allocation'))
+            ->assertViewHas('status_counts', fn ($counts) => $counts[7]->sum() === 3
+                && $counts[7]['placed'] === 1 && $counts[7]['eligible'] === 2);
+    }
+
+    public function test_assign_rooms_places_included_individuals_too(): void
+    {
+        $this->room(beds: 4);
+        $own = $this->member('Own');
+        $included = $this->individualInBatch('Included');
+        $left = $this->individualInBatch('LeftOut', included: false);
+
+        $this->actingAs($this->allocator)->post(route('batch_room_allocation.assign'), ['batch_no' => 7])
+            ->assertSessionHas('success', fn ($msg) => str_contains($msg, 'Placed 2 people.'));
+
+        $active = fn ($stage) => AssignedRoomEpisode::where('active_flag', 1)
+            ->whereIn('registrant_id', Registrant::where('stage_id', $stage->id)->select('id'))->exists();
+        $this->assertTrue($active($own));
+        $this->assertTrue($active($included));
+        $this->assertFalse($active($left));
+    }
+
+    public function test_members_popup_and_batch_page_show_an_included_individuals_room(): void
+    {
+        $room = $this->room();
+        $included = $this->individualInBatch('Kwesi');
+        $this->individualInBatch('Yaw', included: false);
+        $this->place($included, $room);
+        Registrant::where('stage_id', $included->id)->update(['room_no' => null]); // the batch page must not rely on room_no
+
+        $this->actingAs($this->allocator)->get('/execute_form/view/batch_registrants/7')
+            ->assertSeeInOrder(['KWESI', 'Included – registered individually', 'Placed', (string) $room->room_no])
+            ->assertDontSee('YAW');
+
+        $this->withSession(['registrant' => BatchLog::where('batch_no', 7)->first()])->get(route('registrant_page_batch'))
+            ->assertOk()
+            ->assertSee($room->room_no.' in Hall');
     }
 }

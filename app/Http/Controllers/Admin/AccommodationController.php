@@ -75,9 +75,9 @@ class AccommodationController extends Controller
         return $this->accommodationService->exportOccupancy($event->venue_id, $event->id);
     }
 
-    public function batchRoomAllocationIndex()
+    public function batchRoomAllocationIndex(Request $request)
     {
-        return $this->accommodationService->batchRoomAllocationIndex(get_logged_in_user_event_id());
+        return $this->accommodationService->batchRoomAllocationIndex(get_logged_in_user_event_id(), $request->query('search'));
     }
 
     public function assignRoomsForBatch(Request $request)

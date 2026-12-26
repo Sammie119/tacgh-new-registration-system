@@ -31,6 +31,25 @@
                                 Counts are for members who asked for accommodation. <strong>Eligible now</strong> = confirmed, paid in full or cleared by finance,
                                 aged 6 or over and not yet in a room - the people "Assign Rooms" will try to place.
                             </p>
+                            <form method="GET" action="{{ route('batch_room_allocation') }}" class="row g-2 mb-3">
+                                <div class="col-auto">
+                                    <input
+                                        type="text"
+                                        name="search"
+                                        class="form-control"
+                                        placeholder="Batch no., coordinator email or phone"
+                                        value="{{ $search }}"
+                                        style="min-width: 300px"
+                                    />
+                                </div>
+                                <div class="col-auto">
+                                    <button type="submit" class="btn btn-primary">Search</button>
+                                    @if($search !== '')
+                                        <a href="{{ route('batch_room_allocation') }}" class="btn btn-outline-secondary">Clear</a>
+                                    @endif
+                                </div>
+                            </form>
+
                             <x-result-count :paginator="$batches" label="batches" />
                             <div class="table-responsive">
                             <table class="table align-middle">
@@ -116,7 +135,7 @@
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="11">No batches for this event yet.</td>
+                                        <td colspan="11">{{ $search !== '' ? 'No batches match "'.$search.'".' : 'No batches for this event yet.' }}</td>
                                     </tr>
                                 @endforelse
                                 </tbody>

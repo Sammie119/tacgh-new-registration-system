@@ -34,6 +34,9 @@
                         <div class="small text-muted">
                             {{ $member->record->registration_no ?? 'Not registered yet' }}
                             @if($member->age !== null) · age {{ $member->age }} @endif
+                            @if(in_array((int) $person->id, $included_ids ?? [], true))
+                                · <span class="badge bg-light text-secondary border" title="Registered on their own, then included in this batch">Included – registered individually</span>
+                            @endif
                         </div>
                     </td>
                     <td class="small" data-payment>

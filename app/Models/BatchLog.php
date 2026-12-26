@@ -50,6 +50,32 @@ class BatchLog extends Model
             ->unique()->values();
     }
 
+    /**
+     * memberStageIds() for many batches of one event at once, in two queries.
+     *
+     * @return \Illuminate\Support\Collection<string, \Illuminate\Support\Collection<int, int>> batch_no => stage ids
+     */
+    public static function memberStageIdsFor($batchLogs, $eventId)
+    {
+        $batchLogs = collect($batchLogs);
+        $own = RegistrantStage::where('event_id', $eventId)
+            ->whereIn('batch_no', $batchLogs->pluck('batch_no'))
+            ->orderBy('id')->get(['id', 'batch_no']);
+
+        $batchNoById = $batchLogs->pluck('batch_no', 'id');
+        $included = BatchUploadMatch::included()
+            ->whereIn('batch_log_id', $batchLogs->pluck('id'))
+            ->whereIn('stage_id', RegistrantStage::where('event_id', $eventId)->select('id'))
+            ->orderBy('stage_id')->get(['batch_log_id', 'stage_id']);
+
+        return $batchLogs->mapWithKeys(fn ($log) => [(string) $log->batch_no => collect()])
+            ->map(function ($ids, $batchNo) use ($own, $included, $batchNoById) {
+                return $own->where('batch_no', $batchNo)->pluck('id')
+                    ->merge($included->filter(fn ($m) => (string) $batchNoById[$m->batch_log_id] === (string) $batchNo)->pluck('stage_id'))
+                    ->map(fn ($id) => (int) $id)->unique()->values();
+            });
+    }
+
     /** @return \Illuminate\Database\Eloquent\Collection<int, RegistrantStage> */
     public function memberStages()
     {

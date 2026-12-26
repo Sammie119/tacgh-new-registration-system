@@ -13,6 +13,7 @@ use App\Models\Admin\EventFees;
 use App\Models\Admin\EventVenue;
 use App\Models\Admin\OnlinePayment;
 use App\Models\Admin\Promotion;
+use App\Models\BatchLog;
 use App\Models\Registrant;
 use App\Models\RegistrantStage;
 use App\Models\User;
@@ -253,10 +254,10 @@ class FormViewService
             case 'batch_registrants':
                 $eventId = get_logged_in_user_event_id();
                 $data['batch_no'] = $id;
-                $stages = RegistrantStage::where('batch_no', $id)
-                    ->where('event_id', $eventId)
-                    ->orderBy('id')
-                    ->get();
+                // Its own members plus the already-registered people it includes.
+                $batchLog = BatchLog::where(['batch_no' => $id, 'event_id' => $eventId])->first();
+                $stages = $batchLog ? $batchLog->memberStages() : RegistrantStage::where(['batch_no' => $id, 'event_id' => $eventId])->orderBy('id')->get();
+                $data['included_ids'] = $batchLog ? $batchLog->includedStageIds()->all() : [];
 
                 // Same statuses as the Batch Room Allocation table, loaded in
                 // a fixed number of queries.

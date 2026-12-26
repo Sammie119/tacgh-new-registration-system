@@ -366,21 +366,33 @@ class AccommodationService
         'eligible' => 'Eligible now',
     ];
 
-    public function batchRoomAllocationIndex($eventId)
+    /** $search: part of a batch number, coordinator email or phone (0XX… or +233… both match). */
+    public function batchRoomAllocationIndex($eventId, ?string $search = null)
     {
+        $data['search'] = $search = trim((string) $search);
         $data['batches'] = BatchLog::where('event_id', $eventId)
+            ->when($search !== '', function ($q) use ($search) {
+                $like = "%{$search}%";
+                $phone = '%'.ltrim(Utils::normalizeGhanaPhone($search), '+').'%';
+                $q->where(fn ($q) => $q->where('batch_no', 'like', $like)
+                    ->orWhere('email', 'like', $like)
+                    ->orWhere('phone_number', 'like', $like)
+                    ->orWhere('phone_number', 'like', $phone));
+            })
             ->orderByDesc('id')
             ->paginate(50)->withQueryString();
 
         // Everything for the visible batches in a fixed number of queries.
-        $stages = RegistrantStage::where('event_id', $eventId)
-            ->whereIn('batch_no', $data['batches']->pluck('batch_no'))
+        // Members registered in each batch plus the already-registered
+        // people it includes (BatchLog::memberStageIds()).
+        $memberIds = BatchLog::memberStageIdsFor($data['batches']->getCollection(), $eventId);
+        $stages = RegistrantStage::whereIn('id', $memberIds->flatten()->unique())
             ->where('need_accommodation', 1)
-            ->get(['id', 'batch_no', 'gender']);
+            ->get(['id', 'batch_no', 'gender', 'need_accommodation']);
 
-        $members = $this->batchMembers($stages, $eventId);
-        $data['status_counts'] = $members->groupBy(fn ($m) => $m->stage->batch_no)
-            ->map(fn ($group) => $group->countBy('status'));
+        $members = $this->batchMembers($stages, $eventId)->keyBy(fn ($m) => (int) $m->stage->id);
+        $data['status_counts'] = $memberIds->map(fn ($ids) => $members->only($ids->all())->countBy('status'))
+            ->filter(fn ($counts) => $counts->isNotEmpty());
 
         return view('admin.accommodation.batch_room_allocation', $data);
     }
@@ -394,10 +406,8 @@ class AccommodationService
 
         // Only which batch to process comes from the client - every
         // member's eligibility is re-derived here.
-        $stages = RegistrantStage::where('event_id', $eventId)
-            ->where('batch_no', $batchNo)
-            ->where('need_accommodation', 1)
-            ->get();
+        // Including the already-registered people the batch includes.
+        $stages = $batchLog->memberStages()->filter(fn ($s) => (int) $s->need_accommodation === 1)->values();
         $members = $this->batchMembers($stages, $eventId);
 
         $placed = 0;

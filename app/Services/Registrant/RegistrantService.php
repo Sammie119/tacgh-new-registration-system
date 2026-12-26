@@ -12,6 +12,7 @@ use App\Imports\RegistrationStageImport;
 use App\Jobs\SmsNotificationJob;
 use App\Jobs\WhatsappNotificationJob;
 use App\Models\Admin\AccommodationRoom;
+use App\Models\Admin\AssignedRoomEpisode;
 use App\Models\Admin\Country;
 use App\Models\Admin\Dropdown;
 use App\Models\Admin\Event;
@@ -747,9 +748,10 @@ class RegistrantService
             ->unique();
         $lookupNames = Dropdown::whereIn('id', $lookupIds)->pluck('full_name', 'id');
 
-        $roomNames = $this->roomNames($confirmed->pluck('room_no'));
+        $roomIds = $this->activeRoomIds($ids, $confirmed);
+        $roomNames = $this->roomNames($roomIds);
 
-        $members = $batch->map(function ($stage) use ($confirmed, $paid, $lookupNames, $roomNames, $includedIds) {
+        $members = $batch->map(function ($stage) use ($confirmed, $paid, $lookupNames, $roomNames, $roomIds, $includedIds) {
             $registrant = $confirmed[$stage->id] ?? null;
             $fee = (float) ($registrant->total_fee ?? 0);
             $amountPaid = (float) ($paid[$stage->id] ?? 0);
@@ -763,7 +765,7 @@ class RegistrantService
                     : ($amountPaid >= $fee ? 'Paid in full' : ($amountPaid > 0 ? 'Part-paid' : 'Not paid')),
                 'name' => strtoupper(trim(title_names($stage->title, $lookupNames).' '.$stage->first_name.' '.$stage->other_names.' '.$stage->surname)),
                 'gender' => $lookupNames[$stage->gender] ?? null,
-                'room' => $registrant && $registrant->room_no ? ($roomNames[$registrant->room_no] ?? null) : null,
+                'room' => $registrant && isset($roomIds[$stage->id]) ? ($roomNames[$roomIds[$stage->id]] ?? null) : null,
                 'fee' => $fee,
                 'paid' => $amountPaid,
                 'balance' => max($fee - $amountPaid, 0),
@@ -801,6 +803,25 @@ class RegistrantService
         ];
     }
 
+    /**
+     * stage id => room id: the active room assignment on any of the person's
+     * records for their event (as Batch Room Allocation counts it), else the
+     * room_no on their record. One query.
+     */
+    private function activeRoomIds($stageIds, $records)
+    {
+        $assigned = AssignedRoomEpisode::where('assigned_room_episodes.active_flag', 1)
+            ->join('registrants', function ($join) {
+                $join->on('registrants.id', '=', 'assigned_room_episodes.registrant_id')
+                    ->on('registrants.event_id', '=', 'assigned_room_episodes.event_id');
+            })
+            ->whereIn('registrants.stage_id', collect($stageIds)->filter())
+            ->pluck('assigned_room_episodes.room_id', 'registrants.stage_id');
+
+        return collect($records)->filter(fn ($r) => $r->room_no)->mapWithKeys(fn ($r) => [$r->stage_id => $r->room_no])
+            ->replace($assigned);
+    }
+
     /** Room id => "101 in Hall 1, Block A", in one query. */
     private function roomNames($roomIds)
     {
@@ -825,9 +846,10 @@ class RegistrantService
         $records = Registrant::whereIn('stage_id', $stageIds)->orderByDesc('id')->get()->keyBy('stage_id');
         $paid = OnlinePayment::whereIn('reg_id', $stageIds)->actualPayments()
             ->selectRaw('reg_id, SUM(amount_paid) as paid')->groupBy('reg_id')->pluck('paid', 'reg_id');
-        $rooms = $this->roomNames($records->pluck('room_no'));
+        $roomIds = $this->activeRoomIds($stageIds, $records);
+        $rooms = $this->roomNames($roomIds);
 
-        $existing = $matches->where('kind', BatchUploadMatch::EXISTING)->map(function ($match) use ($records, $paid, $rooms) {
+        $existing = $matches->where('kind', BatchUploadMatch::EXISTING)->map(function ($match) use ($records, $paid, $rooms, $roomIds) {
             $stage = $match->stage;
             $record = $stage ? ($records[$stage->id] ?? null) : null;
             $fee = (float) ($record->total_fee ?? 0);
@@ -844,7 +866,7 @@ class RegistrantService
                 'payment' => ! $record ? 'Awaiting confirmation' : ((float) ($paid[$stage->id] ?? 0) >= $fee ? 'Paid in full' : 'Balance due'),
                 // Gone, or registered for another event: can't be included.
                 'includable' => $stage && (string) $stage->event_id === (string) $match->event_id,
-                'room' => $record && $record->room_no ? ($rooms[$record->room_no] ?? null) : null,
+                'room' => $record && isset($roomIds[$stage->id]) ? ($rooms[$roomIds[$stage->id]] ?? null) : null,
             ];
         })->values();
 
