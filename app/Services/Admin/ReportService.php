@@ -17,7 +17,14 @@ class ReportService
         $stages = RegistrantStage::where('event_id', $eventId)
             ->get(['id', 'gender', 'date_of_birth', 'nationality_id', 'residence_country_id', 'attendance_type', 'confirmed', 'profession', 'position_held', 'marital_status']);
 
+        $data['event'] = get_event($eventId);
+
+        // The top cards count every sign-up; every chart and table below
+        // them counts confirmed registrants only.
         $data['total'] = $stages->count();
+        $data['confirmed_counts'] = $stages->countBy('confirmed');
+        $stages = $stages->where('confirmed', 'Yes')->values();
+        $data['counted'] = $stages->count();
 
         $data['gender_counts'] = $stages->countBy('gender');
         $data['nationality_counts'] = $stages->countBy('nationality_id');
@@ -85,7 +92,6 @@ class ReportService
         $data['country_names'] = Country::whereIn('id', $countryIds)->pluck('name', 'id');
 
         $data['attendance_counts'] = $stages->countBy('attendance_type');
-        $data['confirmed_counts'] = $stages->countBy('confirmed');
 
         $brackets = ['Under 18' => 0, '18-30' => 0, '31-50' => 0, '51+' => 0, 'Unknown' => 0];
         foreach ($stages as $stage) {

@@ -54,9 +54,10 @@ class ReportDemographicsTest extends TestCase
         $response->assertSeeInOrder(['Total Registrants', '3']);
         $response->assertSeeInOrder(['Confirmed', '2']);
         $response->assertSeeInOrder(['Pending', '1']);
-        // Age brackets from the 3 registrants above: one under 18, one 18-30, one 51+.
+        // Age brackets count confirmed registrants only: one under 18, one 18-30
+        // (the unconfirmed 60-year-old is left out).
         $response->assertSeeInOrder(['Under 18', '18-30', '31-50', '51+', 'Unknown']);
-        $response->assertSeeInOrder(['1,', '1,', '0,', '1,', '0,']);
+        $response->assertSeeInOrder(['1,', '1,', '0,', '0,', '0,']);
     }
 
     public function test_demographics_report_resolves_nationality_and_residence_against_the_countries_table(): void
@@ -289,7 +290,54 @@ class ReportDemographicsTest extends TestCase
         DB::disableQueryLog();
 
         $response->assertOk();
-        // 11: the header's Read-only badge adds one fixed query to every admin page.
-        $this->assertLessThan(11, $queryCount, "Expected a small, constant number of queries, got {$queryCount} for 15 rows.");
+        // 12: the header's Read-only badge adds one fixed query to every admin page,
+        // and the event's name for the printed heading one more.
+        $this->assertLessThan(12, $queryCount, "Expected a small, constant number of queries, got {$queryCount} for 15 rows.");
+    }
+
+    public function test_demographics_report_is_printable_with_counts_and_percentages(): void
+    {
+        $user = $this->reportUser();
+        \App\Models\Admin\Event::create(['id' => 1, 'name' => 'Print Camp 2026', 'description' => 'd', 'code_prefix' => 'PC', 'start_date' => now()->toDateString(), 'end_date' => now()->toDateString(),
+            'is_payment_required' => 'No', 'status' => 'In-Progress', 'active_flag' => 1, 'created_by' => 1, 'updated_by' => 1]);
+        $male = Dropdown::create(['lookup_code_id' => 2, 'full_name' => 'Male', 'active_flag' => 1, 'created_by' => 1, 'updated_by' => 1])->id;
+        $female = Dropdown::create(['lookup_code_id' => 2, 'full_name' => 'Female', 'active_flag' => 1, 'created_by' => 1, 'updated_by' => 1])->id;
+        $this->createStage(1, ['gender' => $male]);
+        $this->createStage(2, ['gender' => $male]);
+        $this->createStage(3, ['gender' => $male]);
+        $this->createStage(4, ['gender' => $female]);
+
+        $this->actingAs($user)->get(route('demographics_report'))
+            ->assertOk()
+            ->assertSee('window.print()', false)
+            ->assertSeeInOrder(['d-print-block', 'Registration Demographics', 'Print Camp 2026', 'Printed'], false)
+            ->assertSeeInOrder(['Male', '3', '75.0%', 'Female', '1', '25.0%'])
+            ->assertSeeInOrder(['31-50', '4', '100.0%']);
+    }
+
+    public function test_breakdowns_count_confirmed_registrants_only(): void
+    {
+        $user = $this->reportUser();
+        $country = function (string $name, string $code): int {
+            $c = new Country;
+            $c->name = $name;
+            $c->code = $code;
+            $c->save();
+
+            return $c->id;
+        };
+        $ghana = $country('Ghana', 'GH');
+        $togo = $country('Togo', 'TG');
+        $this->createStage(1, ['nationality_id' => $ghana, 'residence_country_id' => $ghana]);
+        $this->createStage(2, ['nationality_id' => $togo, 'residence_country_id' => $togo, 'confirmed' => 'No']);
+
+        $response = $this->actingAs($user)->get(route('demographics_report'));
+
+        $response->assertOk()
+            ->assertSeeInOrder(['Total Registrants', '2', 'Confirmed', '1', 'Pending', '1'])
+            ->assertSee('confirmed registrants only</strong> (1)', false)
+            ->assertViewHas('nationality_counts', fn ($counts) => $counts->all() === [$ghana => 1])
+            ->assertViewHas('age_brackets', fn ($brackets) => array_sum($brackets) === 1)
+            ->assertDontSee('Togo');
     }
 }
