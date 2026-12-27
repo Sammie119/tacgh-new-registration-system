@@ -340,4 +340,113 @@ class ReportDemographicsTest extends TestCase
             ->assertViewHas('age_brackets', fn ($brackets) => array_sum($brackets) === 1)
             ->assertDontSee('Togo');
     }
+
+    /** Ama (placed, room on her duplicate record), Kofi (gender not in the lookups, no accommodation type, no room), Yaw (unconfirmed), and someone in another event. */
+    private function clickableSetup(): array
+    {
+        $female = Dropdown::create(['lookup_code_id' => 2, 'full_name' => 'Female', 'active_flag' => 1, 'created_by' => 1, 'updated_by' => 1])->id;
+        $fee = EventFees::create(['event_id' => 1, 'fee_type' => 'registration_fee', 'description' => 'Adult', 'fee_amount' => 0, 'active_flag' => 1, 'created_by' => 1, 'updated_by' => 1])->id;
+        $ama = $this->createStage(1, ['first_name' => 'Ama', 'surname' => 'Owusu', 'gender' => $female, 'phone_number' => '+233244111222']);
+        $kofi = $this->createStage(2, ['first_name' => 'Kofi', 'surname' => 'Boateng', 'gender' => 999, 'date_of_birth' => now()->subYears(40)->toDateString()]);
+        $this->createStage(3, ['first_name' => 'Yaw', 'surname' => 'Pending', 'gender' => $female, 'confirmed' => 'No']);
+        $this->createStage(4, ['first_name' => 'Other', 'surname' => 'Event', 'gender' => $female, 'event_id' => 2]);
+
+        Registrant::create(['registration_no' => 'EV-1', 'stage_id' => $ama->id, 'event_id' => 1, 'total_fee' => 0, 'registration_type' => $fee, 'accommodation_type' => $fee]);
+        $duplicate = Registrant::create(['registration_no' => 'EV-1', 'stage_id' => $ama->id, 'event_id' => 1, 'total_fee' => 0, 'registration_type' => $fee]);
+        Registrant::create(['registration_no' => 'EV-2', 'stage_id' => $kofi->id, 'event_id' => 1, 'total_fee' => 0, 'registration_type' => $fee]);
+        $residence = \App\Models\Admin\Accommodation::create(['name' => 'Hall A', 'venue_id' => 1, 'gender' => 'A', 'active_flag' => 1, 'created_by' => 1, 'updated_by' => 1]);
+        $block = \App\Models\Admin\AccommodationBlock::create(['name' => 'Block 1', 'residence_id' => $residence->id, 'total_rooms' => 1, 'total_floors' => 1, 'gender' => 'A', 'status' => 'Active', 'created_by' => 1, 'updated_by' => 1]);
+        $room = \App\Models\Admin\AccommodationRoom::create(['room_no' => 12, 'floor_no' => 1, 'floor_name' => 'Ground', 'block_id' => $block->id, 'residence_id' => $residence->id,
+            'total_occupants' => 4, 'prefix' => 'B', 'suffix' => '', 'gender' => 'A', 'type' => 'Regular', 'assign' => 1, 'created_by' => 1, 'updated_by' => 1]);
+        \App\Models\Admin\AssignedRoomEpisode::create(['room_id' => $room->id, 'event_id' => 1, 'registrant_id' => $duplicate->id, 'checkin_date' => now()->toDateString(), 'active_flag' => 1, 'created_by' => 1, 'updated_by' => 1]);
+
+        return compact('female', 'fee');
+    }
+
+    private function registrants(User $user, string $category, string $value, string $route = 'demographics_report.registrants')
+    {
+        return $this->actingAs($user)->get(route($route, ['category' => $category, 'value' => $value]));
+    }
+
+    public function test_every_category_lists_as_many_registrants_as_it_counts(): void
+    {
+        $user = $this->reportUser();
+        $this->clickableSetup();
+        $data = app(\App\Services\Admin\ReportService::class)->demographics(1)->getData();
+
+        $checked = 0;
+        foreach (\App\Services\Admin\ReportService::DEMOGRAPHIC_CATEGORIES as $category => [, $countsVar]) {
+            $counts = $countsVar ? collect($data[$countsVar]) : $data['status_counts'];
+            foreach ($counts as $value => $count) {
+                $value = (string) $value === '' ? \App\Services\Admin\ReportService::NO_VALUE : (string) $value;
+                $rows = $this->registrants($user, $category, $value)->assertOk()->viewData('rows');
+                $this->assertCount($count, $rows, "{$category} = {$value}");
+                $checked++;
+            }
+        }
+        $this->assertGreaterThan(15, $checked);
+    }
+
+    public function test_the_list_shows_name_phone_and_room_or_not_assigned(): void
+    {
+        $user = $this->reportUser();
+        ['female' => $female] = $this->clickableSetup();
+
+        $this->registrants($user, 'gender', (string) $female)
+            ->assertOk()
+            ->assertSee('Gender: Female')
+            ->assertSee('OWUSU')->assertSee('+233244111222')->assertSee('B12 in Hall A, Block 1')
+            ->assertDontSee('PENDING')     // unconfirmed
+            ->assertDontSee('EVENT')       // another event
+            ->assertSee('Print')->assertSee('Close')->assertSee('Search name or phone');
+
+        $this->registrants($user, 'gender', '999')
+            ->assertSee('Gender: Unknown')->assertSee('BOATENG')->assertSee('Not Assigned');
+        $this->registrants($user, 'accommodation_type', 'none')
+            ->assertSee('Accommodation Type: Unknown')->assertSee('BOATENG')->assertDontSee('OWUSU');
+
+        $this->registrants($user, 'status', 'pending')->assertSee('PENDING')->assertDontSee('OWUSU');
+    }
+
+    public function test_an_empty_category_says_so_and_bad_values_are_404(): void
+    {
+        $user = $this->reportUser();
+        $this->clickableSetup();
+
+        $this->registrants($user, 'age', '51+')->assertOk()->assertSee('No registrants in this category.')->assertDontSee('bi-printer', false);
+        $this->registrants($user, 'gender', '999999')->assertNotFound();
+        $this->registrants($user, 'shoe_size', '42')->assertNotFound();
+    }
+
+    public function test_the_print_page_shows_the_category_period_total_and_search(): void
+    {
+        $user = $this->reportUser();
+        ['female' => $female] = $this->clickableSetup();
+        \App\Models\Admin\Event::create(['id' => 1, 'name' => 'Camp 2026', 'description' => 'd', 'code_prefix' => 'CP', 'start_date' => '2026-12-28', 'end_date' => '2027-01-01',
+            'is_payment_required' => 'No', 'status' => 'In-Progress', 'active_flag' => 1, 'created_by' => 1, 'updated_by' => 1]);
+
+        $this->registrants($user, 'status', 'all', 'demographics_report.registrants.print')
+            ->assertOk()
+            ->assertSeeInOrder(['Registration Demographics: All registrants', 'Camp 2026', 'Report period: 28 Dec 2026 – 1 Jan 2027', 'Printed'])
+            ->assertSee('Total: 3 registrants')
+            ->assertSee('Not Assigned');
+
+        $this->actingAs($user)->get(route('demographics_report.registrants.print', ['category' => 'status', 'value' => 'all', 'search' => '0244 111']))
+            ->assertSee('Filtered by search')->assertSee('OWUSU')->assertDontSee('BOATENG')->assertSee('Total: 1 registrant');
+    }
+
+    public function test_the_report_links_each_count_to_its_list_and_a_registrar_cannot_open_it(): void
+    {
+        $user = $this->reportUser();
+        ['female' => $female] = $this->clickableSetup();
+
+        $this->actingAs($user)->get(route('demographics_report'))
+            ->assertSee(e(route('demographics_report.registrants', ['category' => 'gender', 'value' => $female])), false)
+            ->assertSee(e(route('demographics_report.registrants', ['category' => 'status', 'value' => 'pending'])), false)
+            ->assertSee('data-chart-link="gender-0"', false);
+
+        $registrar = User::factory()->create(['event_id' => 1]);
+        $registrar->assignRole(Role::firstOrCreate(['name' => RolesEnum::REGISTRAR->value]));
+        $this->registrants($registrar, 'status', 'all')->assertForbidden();
+    }
 }

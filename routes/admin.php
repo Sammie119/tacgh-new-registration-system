@@ -195,6 +195,8 @@ Route::middleware(['auth', 'write'])->group(function () {
         Route::group(['middleware' => ['role:'.RolesEnum::SYSTEMADMIN->value.'|'.RolesEnum::ROOMALLOCATOR->value.'|'.RolesEnum::FINANCE->value.'|'.RolesEnum::SUPERADMIN->value]], function () {
             Route::controller(ReportController::class)->group(function () {
                 Route::get('/demographics_report', 'demographics')->name('demographics_report');
+                Route::get('/demographics_report/registrants', 'demographicRegistrants')->name('demographics_report.registrants');
+                Route::get('/demographics_report/registrants/print', 'printDemographicRegistrants')->name('demographics_report.registrants.print');
             });
 
             Route::get('/notification_log', [NotificationLogController::class, 'index'])->name('notification_log');

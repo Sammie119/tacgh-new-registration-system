@@ -2,6 +2,7 @@
 
 namespace App\Services\Admin;
 
+use App\Models\Admin\AssignedRoomEpisode;
 use App\Models\Admin\Country;
 use App\Models\Admin\Dropdown;
 use App\Models\Admin\EventFees;
@@ -12,25 +13,110 @@ use Carbon\Carbon;
 
 class ReportService
 {
+    /** Category key => [title, the view's counts variable, the view's names variable (null: the value is its own label)]. */
+    public const DEMOGRAPHIC_CATEGORIES = [
+        'status' => ['Registrants', null, null],
+        'gender' => ['Gender', 'gender_counts', 'dropdown_names'],
+        'age' => ['Age', 'age_brackets', null],
+        'nationality' => ['Nationality', 'nationality_counts', 'country_names'],
+        'residence' => ['Country of Residence', 'residence_counts', 'country_names'],
+        'profession' => ['Profession', 'profession_counts', 'dropdown_names'],
+        'accommodation_type' => ['Accommodation Type', 'accommodation_type_counts', 'fee_type_names'],
+        'registration_fee_type' => ['Registration Fee Type', 'registration_fee_type_counts', 'fee_type_names'],
+        'position' => ['Position Held', 'position_counts', 'dropdown_names'],
+        'marital_status' => ['Marital Status', 'marital_status_counts', 'dropdown_names'],
+        'attendance_type' => ['Attendance Type', 'attendance_counts', null],
+    ];
+
+    /** In a URL, a missing value ("Unknown"). */
+    public const NO_VALUE = 'none';
+
     public function demographics($eventId)
+    {
+        $built = $this->buildDemographics($eventId);
+
+        return view('admin.reports.demographics', $built['data']);
+    }
+
+    /**
+     * The registrants behind one count on the Demographics report: built
+     * from the same groups as the count, so the two always agree.
+     */
+    public function demographicRegistrants($eventId, string $category, string $value): array
+    {
+        $built = $this->buildDemographics($eventId);
+        $key = $value === self::NO_VALUE ? '' : $value;
+        abort_unless(isset(self::DEMOGRAPHIC_CATEGORIES[$category]), 404, 'Unknown category.');
+        $group = $built['groups'][$category] ?? collect();
+        abort_unless($group->has($key), 404, 'Unknown value.');
+        $stageIds = $group->get($key);
+
+        [$title, , $namesVar] = self::DEMOGRAPHIC_CATEGORIES[$category];
+        $label = match (true) {
+            $category === 'status' => ['all' => 'All registrants', 'confirmed' => 'Confirmed registrants', 'pending' => 'Pending registrants'][$key],
+            $key === '' => $title.': Unknown',
+            $namesVar === null => $title.': '.$key,
+            default => $title.': '.($built['data'][$namesVar][$key] ?? 'Unknown'),
+        };
+
+        $stages = RegistrantStage::whereIn('id', $stageIds)->get(['id', 'title', 'first_name', 'other_names', 'surname', 'phone_number']);
+        $titleNames = Dropdown::whereIn('id', $stages->pluck('title')->flatMap(fn ($t) => title_ids($t))->unique())->pluck('full_name', 'id');
+
+        // A room = an active assignment on any of the person's records for
+        // the event (as Batch Room Allocation counts it).
+        $roomByStage = AssignedRoomEpisode::where(['assigned_room_episodes.event_id' => $eventId, 'assigned_room_episodes.active_flag' => 1])
+            ->join('registrants', 'registrants.id', '=', 'assigned_room_episodes.registrant_id')
+            ->whereIn('registrants.stage_id', $stageIds)
+            ->pluck('assigned_room_episodes.room_id', 'registrants.stage_id');
+        $roomNames = room_names($roomByStage->values());
+
+        $rows = $stages->map(fn ($stage) => (object) [
+            'name' => strtoupper(trim(preg_replace('/\s+/', ' ', title_names($stage->title, $titleNames).' '.$stage->first_name.' '.$stage->other_names.' '.$stage->surname))),
+            'phone' => $stage->phone_number,
+            'room' => isset($roomByStage[$stage->id]) ? ($roomNames[$roomByStage[$stage->id]] ?? 'Room '.$roomByStage[$stage->id]) : null,
+        ])->sortBy('name')->values();
+
+        return [
+            'category' => $category,
+            'value' => $value,
+            'label' => $label,
+            'event' => $built['data']['event'],
+            'rows' => $rows,
+        ];
+    }
+
+    /**
+     * Every count on the Demographics report, and for each category
+     * value => the stage ids it counts ('' = no value on record).
+     *
+     * @return array{data: array, groups: array<string, \Illuminate\Support\Collection>}
+     */
+    private function buildDemographics($eventId): array
     {
         $stages = RegistrantStage::where('event_id', $eventId)
             ->get(['id', 'gender', 'date_of_birth', 'nationality_id', 'residence_country_id', 'attendance_type', 'confirmed', 'profession', 'position_held', 'marital_status']);
+        $groupBy = fn ($items, $field, $id = 'id') => $items->groupBy(fn ($item) => (string) ($item->{$field} ?? ''))->map(fn ($g) => $g->pluck($id)->values());
 
         $data['event'] = get_event($eventId);
 
         // The top cards count every sign-up; every chart and table below
         // them counts confirmed registrants only.
+        $groups['status'] = collect([
+            'all' => $stages->pluck('id'),
+            'confirmed' => $stages->where('confirmed', 'Yes')->pluck('id')->values(),
+            'pending' => $stages->where('confirmed', '!=', 'Yes')->pluck('id')->values(),
+        ]);
         $data['total'] = $stages->count();
         $data['confirmed_counts'] = $stages->countBy('confirmed');
         $stages = $stages->where('confirmed', 'Yes')->values();
         $data['counted'] = $stages->count();
 
-        $data['gender_counts'] = $stages->countBy('gender');
-        $data['nationality_counts'] = $stages->countBy('nationality_id');
-        $data['residence_counts'] = $stages->countBy('residence_country_id');
-        $data['position_counts'] = $stages->countBy('position_held');
-        $data['marital_status_counts'] = $stages->countBy('marital_status');
+        $groups['gender'] = $groupBy($stages, 'gender');
+        $groups['nationality'] = $groupBy($stages, 'nationality_id');
+        $groups['residence'] = $groupBy($stages, 'residence_country_id');
+        $groups['position'] = $groupBy($stages, 'position_held');
+        $groups['marital_status'] = $groupBy($stages, 'marital_status');
+        $groups['attendance_type'] = $groupBy($stages, 'attendance_type');
 
         // The registration form only ever writes lookup_code_id=10 (Profession)
         // rows into `profession`, but the batch-import path used to resolve
@@ -38,80 +124,60 @@ class ReportService
         // filter (RegistrationStageImport::getLookup(), fixed going forward
         // but not backfilled), so real data also contains stray rows from
         // other dropdown categories. Only count a row under Profession if it
-        // actually belongs to that category - do not just countBy('profession')
-        // directly.
+        // actually belongs to that category.
         $professionIds = $stages->pluck('profession')->filter()->unique();
         $professionDropdowns = Dropdown::whereIn('id', $professionIds)->get(['id', 'lookup_code_id', 'full_name'])->keyBy('id');
-
-        $professionStages = $stages->filter(
+        $groups['profession'] = $groupBy($stages->filter(
             fn ($stage) => (int) ($professionDropdowns->get($stage->profession)?->lookup_code_id) === 10
-        );
-        $data['profession_counts'] = $professionStages->countBy('profession');
-
-        // gender, position_held, and marital_status are all genuine
-        // dropdowns/lookups rows (unlike nationality/residence, see below).
-        // profession names are already fetched above in $professionDropdowns
-        // - reuse rather than querying Dropdown again.
-        $dropdownIds = $data['gender_counts']->keys()
-            ->merge($data['position_counts']->keys())
-            ->merge($data['marital_status_counts']->keys())
-            ->filter()
-            ->unique();
-        // union(), not merge() - merge() uses array_merge() semantics, which
-        // renumbers integer keys (dropdown IDs) instead of preserving them.
-        $data['dropdown_names'] = Dropdown::whereIn('id', $dropdownIds)->pluck('full_name', 'id')
-            ->union($professionDropdowns->pluck('full_name', 'id'));
+        ), 'profession');
 
         // Accommodation Type and Registration Fee Type both come from which
-        // EventFees package each Registrant actually selected
-        // (Registrant.accommodation_type / Registrant.registration_type),
-        // not from anything derived from the profession column/dropdowns
-        // table - a Dropdown category happens to share the internal name
-        // "Registration Type" but its content doesn't reflect real selections.
-        // Scope to stage_ids that genuinely belong to this event's stages,
-        // not just event_id, so a Registrant row left orphaned by a stage
-        // that was hard-deleted outside the normal removal flow doesn't
-        // inflate these counts past the real Total Registrants figure.
+        // EventFees package each Registrant actually selected, on the record
+        // that counts for each person. Scoped to this event's stage ids, so
+        // a Registrant row orphaned by a hard-deleted stage isn't counted.
         $registrants = Registrant::whereIn('id', Registrant::primaryIdsFor($eventId))
             ->whereIn('stage_id', $stages->pluck('id'))
-            ->get(['registration_type', 'accommodation_type']);
-        $data['registration_fee_type_counts'] = $registrants->countBy('registration_type');
-        $data['accommodation_type_counts'] = $registrants->countBy('accommodation_type');
-        $feeTypeIds = $data['registration_fee_type_counts']->keys()
-            ->merge($data['accommodation_type_counts']->keys())
-            ->filter()
-            ->unique();
-        $data['fee_type_names'] = EventFees::whereIn('id', $feeTypeIds)->pluck('description', 'id');
+            ->get(['stage_id', 'registration_type', 'accommodation_type']);
+        $groups['registration_fee_type'] = $groupBy($registrants, 'registration_type', 'stage_id');
+        $groups['accommodation_type'] = $groupBy($registrants, 'accommodation_type', 'stage_id');
 
-        // nationality_id / residence_country_id reference the countries
-        // table, not the generic dropdowns/lookups table used for gender etc.
-        $countryIds = $data['nationality_counts']->keys()
-            ->merge($data['residence_counts']->keys())
-            ->filter()
-            ->unique();
+        $brackets = collect(['Under 18' => [], '18-30' => [], '31-50' => [], '51+' => [], 'Unknown' => []]);
+        $byBracket = $stages->groupBy(function ($stage) {
+            if (empty($stage->date_of_birth)) {
+                return 'Unknown';
+            }
+            $age = Carbon::parse($stage->date_of_birth)->age;
+
+            return match (true) {
+                $age < 18 => 'Under 18',
+                $age <= 30 => '18-30',
+                $age <= 50 => '31-50',
+                default => '51+',
+            };
+        });
+        $groups['age'] = $brackets->map(fn ($none, $label) => ($byBracket[$label] ?? collect())->pluck('id')->values());
+
+        foreach (self::DEMOGRAPHIC_CATEGORIES as $category => [, $countsVar]) {
+            if ($countsVar) {
+                $data[$countsVar] = $groups[$category]->map->count();
+            }
+        }
+        $data['age_brackets'] = $data['age_brackets']->all();
+        $data['status_counts'] = $groups['status']->map->count();
+
+        // gender, position_held, marital_status (and profession) are
+        // dropdowns/lookups rows. union(), not merge(): merge() renumbers
+        // integer keys (dropdown IDs) instead of preserving them.
+        $dropdownIds = $groups['gender']->keys()->merge($groups['position']->keys())->merge($groups['marital_status']->keys())->filter()->unique();
+        $data['dropdown_names'] = Dropdown::whereIn('id', $dropdownIds)->pluck('full_name', 'id')
+            ->union($professionDropdowns->pluck('full_name', 'id'));
+        $feeTypeIds = $groups['registration_fee_type']->keys()->merge($groups['accommodation_type']->keys())->filter()->unique();
+        $data['fee_type_names'] = EventFees::whereIn('id', $feeTypeIds)->pluck('description', 'id');
+        // nationality_id / residence_country_id reference the countries table.
+        $countryIds = $groups['nationality']->keys()->merge($groups['residence']->keys())->filter()->unique();
         $data['country_names'] = Country::whereIn('id', $countryIds)->pluck('name', 'id');
 
-        $data['attendance_counts'] = $stages->countBy('attendance_type');
-
-        $brackets = ['Under 18' => 0, '18-30' => 0, '31-50' => 0, '51+' => 0, 'Unknown' => 0];
-        foreach ($stages as $stage) {
-            if (empty($stage->date_of_birth)) {
-                $brackets['Unknown']++;
-
-                continue;
-            }
-
-            $age = Carbon::parse($stage->date_of_birth)->age;
-            match (true) {
-                $age < 18 => $brackets['Under 18']++,
-                $age <= 30 => $brackets['18-30']++,
-                $age <= 50 => $brackets['31-50']++,
-                default => $brackets['51+']++,
-            };
-        }
-        $data['age_brackets'] = $brackets;
-
-        return view('admin.reports.demographics', $data);
+        return ['data' => $data, 'groups' => $groups];
     }
 
     public function tokens($eventId, ?string $individualSearch = null, ?string $batchSearch = null, ?string $memberSearch = null)
